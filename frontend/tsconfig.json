@@ -1,22 +1,17 @@
 {
   "compilerOptions": {
-    "target": "es2022",
-    "module": "es2022",
+    "target": "ES2023",
+    "module": "ESNext",
     "moduleResolution": "bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "jsx": "react-jsx",
     "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noImplicitOverride": true,
-    "noFallthroughCasesInSwitch": true,
-    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "esModuleInterop": true,
-    "outDir": "./web",
-    "rootDir": "./src",
-    "declaration": false,
-    "removeComments": false,
-    "newLine": "lf",
-    "lib": ["es2022", "dom"]
+    "noEmit": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src", "test"]
 }

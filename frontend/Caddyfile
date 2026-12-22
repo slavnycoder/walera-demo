@@ -1,5 +1,17 @@
+{
+	admin off
+	auto_https off
+}
+
 :8081 {
-    root * /srv
-    file_server
-    encode gzip
+	encode gzip {
+		match header Content-Type text/html* text/css* text/javascript* image/svg*
+	}
+	@django path /api/* /admin* /static/*
+	reverse_proxy @django backend:8000
+	reverse_proxy /sse/* walera:8080 {
+		flush_interval -1
+	}
+	root * /srv
+	file_server
 }

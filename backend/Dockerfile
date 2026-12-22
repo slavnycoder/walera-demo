@@ -1,11 +1,14 @@
-FROM python:3.12-slim
-
+FROM python:3.14-slim AS base
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
-
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+RUN python manage.py collectstatic --noinput
 
-COPY app.py .
+FROM base AS test
+RUN pip install --no-cache-dir -r requirements-dev.txt
+CMD ["pytest"]
 
-EXPOSE 8000
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+FROM base
+CMD ["gunicorn", "config.wsgi", "--bind=0.0.0.0:8000", "--workers=2", "--threads=8"]

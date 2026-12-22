@@ -1,99 +1,73 @@
-name: test-walera
+name: walera-demo
+
+x-backend: &backend
+  build: ./backend
+  image: ${COMPOSE_PROJECT_NAME}-backend # one build for three services
+  environment:
+    DB_HOST: postgres
+  restart: unless-stopped
 
 services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: walera
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-walera}
-      POSTGRES_DB: walera
-    command:
-      - postgres
-      - -c
-      - wal_level=logical
-      - -c
-      - max_replication_slots=10
-      - -c
-      - max_wal_senders=10
-      - -c
-      - wal_sender_timeout=30s
-    ports:
-      - "127.0.0.1:${PG_HOST_PORT:-5432}:5432"
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: station
+    command: postgres -c wal_level=logical
     volumes:
       - pgdata:/var/lib/postgresql
-      - ./db/001_publication.sql:/docker-entrypoint-initdb.d/001_publication.sql:ro
-      - ./db/002_schema.sql:/docker-entrypoint-initdb.d/002_schema.sql:ro
+      - ./db/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U walera -d walera"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-    networks: [net]
+      test: pg_isready -h 127.0.0.1 -U postgres -d station  # over TCP: ready only after roles.sql
+      interval: 1s
+      retries: 60
+
+  migrate:
+    <<: *backend
+    command: python manage.py migrate --noinput
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
 
   backend:
-    build: ./backend
-    environment:
-      DATABASE_URL: postgres://walera:${POSTGRES_PASSWORD:-walera}@postgres:5432/walera?sslmode=disable
+    <<: *backend
     depends_on:
-      postgres:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz',timeout=1).status==200 else 1)"
-      interval: 2s
-      timeout: 2s
-      retries: 30
-      start_period: 5s
-    networks: [net]
+      migrate: { condition: service_completed_successfully }
+
+  simulator:
+    <<: *backend
+    command: python manage.py run_plant
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   walera:
-    image: ghcr.io/slavnycoder/walera:4.0.0
-    pull_policy: always
-    depends_on:
-      postgres:
-        condition: service_healthy
-      backend:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${WALERA_HOST_PORT:-8080}:8080"
+    image: ghcr.io/slavnycoder/walera:5.0.0
+    restart: unless-stopped
     environment:
-      WALERA_DATABASE_URL: postgres://walera:${POSTGRES_PASSWORD:-walera}@postgres:5432/walera?sslmode=disable
-      WALERA_PUBLICATION: cdc_sse_streamer  # owned by db/001_publication.sql
+      WALERA_DATABASE_URL: postgres://walera:walera@postgres:5432/station?sslmode=disable
+      WALERA_PUBLICATION: wall
       WALERA_AUTH_URL: http://backend:8000
-      WALERA_AUTH_ALLOW_PLAINTEXT: "1"
-      WALERA_CORS_ORIGINS: "http://localhost:${FRONTEND_HOST_PORT:-8081}"
-      # walera v4 caps each user at 10 concurrent streams (fixed). The demo
-      # shares one demo-token, so a reload storm can briefly hit 429 until
-      # old SSE connections close; the client reconnects automatically.
-      GOGC: "200"
-    healthcheck:
-      test: ["CMD", "/cdc-sse", "-healthcheck"]
-      interval: 2s
-      timeout: 2s
-      retries: 30
-      start_period: 10s
-    networks: [net]
-
-  frontend:
-    image: caddy:2-alpine
+      WALERA_AUTH_ALLOW_PLAINTEXT: "1"          # inside the Docker network
+      WALERA_AUTH_FORWARD_COOKIES: sessionid    # Django decides by its own session
     depends_on:
-      walera:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${FRONTEND_HOST_PORT:-8081}:8081"
-    volumes:
-      - ./frontend/web:/srv:ro
-      - ./frontend/Caddyfile:/etc/caddy/Caddyfile:ro
-    networks: [net]
+      migrate: { condition: service_completed_successfully }
 
-networks:
-  net:
-    driver: bridge
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8081}:8081"
+    depends_on: [backend, walera, simulator]
+
+  backend-test:
+    <<: *backend
+    build: { context: ./backend, target: test }
+    image: ${COMPOSE_PROJECT_NAME}-backend-test
+    restart: "no"
+    profiles: [test]
+    command: pytest
+    depends_on:
+      postgres: { condition: service_healthy }
 
 volumes:
   pgdata:
