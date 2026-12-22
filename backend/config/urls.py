@@ -8,10 +8,11 @@ router = Router(
     "api/",
     [
         path("session", api.SessionController.as_view(), name="session"),
-        path("rods/<int:number>", api.RodsController.as_view(), name="rods"),
-        path("pumps/<int:number>", api.PumpController.as_view(), name="pump"),
-        path("scram", api.ScramController.as_view(), name="scram"),
-        path("demo/cut-link", api.CutLinkController.as_view(), name="cut-link"),
+        path("units/<int:unit>/rods/<int:number>", api.RodsController.as_view(), name="rods"),
+        path("units/<int:unit>/pumps/<int:number>", api.PumpController.as_view(), name="pump"),
+        path("units/<int:unit>/scram", api.ScramController.as_view(), name="scram"),
+        path("units/<int:unit>/core", api.CoreController.as_view(), name="core"),
+        path("units/<int:unit>/cut-link", api.CutLinkController.as_view(), name="cut-link"),
         path("demo/delay", api.DelayController.as_view(), name="delay"),
     ],
 )

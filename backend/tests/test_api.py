@@ -2,20 +2,45 @@ import json
 from typing import Any
 
 import pytest
+from django.contrib.auth.models import User
 from django.db import connection
 from django.test import Client
 
 from plant.models import Control, Station
-from plant.snapshot import COLUMNS
+from plant.physics import UNITS
+from tests.conftest import RootGuard, everything_of
 
 OPEN = {"channel": "stations:1", "snapshot": True}
+
+# Written out: this is what leaves the server.
+OPERATOR = {
+    "stations": ["id", "name", "tick", "power", "scram_until", "core_open"],
+    "sensors": ["id", "station_id", "code", "name", "unit", "kind", "min", "max", "value"],
+    "channels": ["id", "station_id", "x", "y", "is_rod", "value"],
+    "controls": ["id", "station_id", "kind", "number", "value"],
+    "alarms": ["id", "station_id", "position", "name", "is_critical", "is_on", "until"],
+    "events": ["id", "station_id", "at", "text"],
+    "samples": ["id", "station_id", "at", "power", "flow", "pressure"],
+}
+VISITOR_CORE_OPEN = {table: columns for table, columns in OPERATOR.items() if table != "controls"}
+VISITOR = VISITOR_CORE_OPEN | {"channels": ["id", "station_id", "x", "y", "is_rod"]}
+OVERVIEW = {"stations": ["id", "name", "power", "scram_until"]}
+ROWS = {"stations": 1, "sensors": 48, "channels": 401, "controls": 14, "alarms": 24, "events": 1, "samples": 300}
+
+OPERATIONS = (
+    ("units/2/rods/2", {"value": 60}),
+    ("units/2/pumps/1", {"on": False}),
+    ("units/2/core", {"open": True}),
+    ("units/2/cut-link", None),
+    ("units/2/scram", None),
+)
 
 
 class Browser:
     """Checks CSRF, like a real one is checked."""
 
-    def __init__(self) -> None:
-        self.client = Client(enforce_csrf_checks=True)
+    def __init__(self, host: str = "localhost:8081") -> None:
+        self.client = Client(enforce_csrf_checks=True, HTTP_HOST=host)
 
     def post(self, url: str, body: Any = None, csrf: bool = True) -> tuple[int, Any]:
         token = self.client.cookies.get("csrftoken")
@@ -23,73 +48,141 @@ class Browser:
         response = self.client.post(url, json.dumps(body), content_type="application/json", headers=headers)
         return response.status_code, json.loads(response.content)
 
+    def ask(self, channel: str, snapshot: bool = True) -> tuple[int, Any]:
+        """What Walera asks for this browser."""
+        return self.post("/auth/sessions", {"channel": channel, "snapshot": snapshot}, csrf=False)
+
 
 @pytest.fixture
 def browser(station: Station) -> Browser:
     browser = Browser()
-    assert browser.post("/api/session") == (200, {"user": "operator", "delay": False})
+    assert browser.post("/api/session") == (200, {"user": "operator", "role": "operator", "delay": False})
     return browser
 
 
-def test_walera_gets_the_grant_and_the_snapshot(browser: Browser) -> None:
-    status, grant = browser.post("/auth/sessions", OPEN, csrf=False)
-    assert status == 200
-    assert grant["user_id"]
-    assert grant["tables"] == COLUMNS
-    snapshot = grant["initial_data"]
-    assert {table: set(rows[0]) for table, rows in snapshot.items()} == {t: set(c) for t, c in COLUMNS.items()}
-    assert {table: len(rows) for table, rows in snapshot.items()} == {
-        "stations": 1, "sensors": 48, "channels": 401, "controls": 14, "alarms": 24, "events": 1, "samples": 300,
-    }
+@pytest.fixture
+def visitor(station: Station) -> Browser:
+    visitor = Browser("127.0.0.1:8081")
+    assert visitor.post("/api/session") == (200, {"user": "visitor", "role": "visitor", "delay": False})
+    return visitor
 
 
-def test_a_refresh_brings_no_snapshot(browser: Browser) -> None:
-    status, grant = browser.post("/auth/sessions", {"channel": "stations:1", "snapshot": False}, csrf=False)
-    assert (status, set(grant)) == (200, {"user_id", "tables"})
+def deactivate_visitor() -> None:
+    User.objects.filter(username="visitor").update(is_active=False)
 
 
-def test_walera_is_refused(browser: Browser) -> None:
+def test_the_address_decides_only_for_a_newcomer(browser: Browser, visitor: Browser) -> None:
+    browser.client.defaults["HTTP_HOST"] = "127.0.0.1:8081"
+    assert browser.post("/api/session")[1]["user"] == "operator"
+    visitor.client.defaults["HTTP_HOST"] = "localhost:8081"
+    assert visitor.post("/api/session")[1]["user"] == "visitor"
+
+
+@pytest.mark.parametrize("open_units", [(), (1,), (2,)])
+def test_grant_and_snapshot(browser: Browser, visitor: Browser, open_units: tuple[int, ...]) -> None:
+    Station.objects.filter(pk__in=open_units).update(core_open=True)
+    cases = [(browser, "stations:all", OVERVIEW), (visitor, "stations:all", OVERVIEW)]
+    for unit in UNITS:
+        cases.append((browser, f"stations:{unit}", OPERATOR))
+        cases.append((visitor, f"stations:{unit}", VISITOR_CORE_OPEN if unit in open_units else VISITOR))
+    for who, channel, tables in cases:
+        status, answer = who.ask(channel)
+        snapshot = answer.pop("initial_data")
+        assert (status, answer.pop("user_id").isdigit()) == (200, True)
+        assert answer == {"tables": tables, "ttl_seconds": 4}, channel
+        assert set(snapshot) == set(tables)
+        for table, rows in snapshot.items():
+            assert all(list(row) == tables[table] for row in rows), (channel, table)
+        if channel == "stations:all":
+            assert [row["id"] for row in snapshot["stations"]] == [1, 2]
+            continue
+        assert {table: len(rows) for table, rows in snapshot.items()} == {table: ROWS[table] for table in tables}
+        stations = {row.get("station_id", row["id"]) for rows in (snapshot[t] for t in ("stations", "sensors")) for row in rows}
+        assert stations == {int(channel[-1])}
+
+
+def test_a_refresh_brings_the_same_grant_and_no_snapshot(browser: Browser, visitor: Browser) -> None:
+    for who in (browser, visitor):
+        for channel in ("stations:1", "stations:2", "stations:all"):
+            opened, refreshed = who.ask(channel)[1], who.ask(channel, snapshot=False)[1]
+            del opened["initial_data"]
+            assert refreshed == opened
+
+
+def test_walera_is_refused(browser: Browser, visitor: Browser) -> None:
     assert Browser().post("/auth/sessions", OPEN)[0] == 401
-    assert browser.post("/auth/sessions", {"channel": "stations:all", "snapshot": True}, csrf=False)[0] == 403
+    for channel in ("sensors:all", "controls:1", "stations:3", "stations:01", "stations:", "stations", "all"):
+        assert browser.ask(channel)[0] == 403, channel
+        assert visitor.ask(channel)[0] == 403, channel
+
+
+def test_a_deactivated_user_is_out(browser: Browser, visitor: Browser) -> None:
+    deactivate_visitor()
+    assert visitor.ask("stations:1")[0] == 401
+    assert visitor.ask("stations:all", snapshot=False)[0] == 401
+    assert visitor.post("/api/session")[0] == 403
+    assert visitor.post("/api/units/1/scram")[0] == 401
+    newcomer = Browser("127.0.0.1:8081")
+    assert newcomer.post("/api/session")[0] == 403
+    assert "sessionid" not in newcomer.client.cookies
+    assert browser.ask("stations:1")[0] == 200
 
 
 def test_operations(browser: Browser) -> None:
-    status, done = browser.post("/api/rods/2", {"value": 60})
-    assert status == 200
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT xmin::text FROM controls WHERE kind = 'rods' AND number = 2")
-        assert cursor.fetchone()[0] == done["tx_id"]
-    assert browser.post("/api/pumps/1", {"on": False})[0] == 200
-    assert browser.post("/api/scram")[0] == 200
-    status, refusal = browser.post("/api/rods/2", {"value": 90})
+    neighbour = everything_of(1)
+    for path, body in OPERATIONS:
+        status, done = browser.post(f"/api/{path}", body)
+        assert (status, set(done)) == (200, {"tx_id"}), path
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT xmin::text FROM stations WHERE id = 2")
+            assert cursor.fetchone()[0] == done["tx_id"]
+    status, refusal = browser.post("/api/units/2/rods/2", {"value": 90})
     assert (status, refusal["detail"][0]["msg"]) == (409, "the reactor is shutting down")
-    assert browser.post("/api/demo/cut-link")[0] == 200
+    assert everything_of(1) == neighbour
+
+
+def test_a_visitor_operates_nothing(visitor: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    pauses: list[float] = []
+    monkeypatch.setattr("plant.api.time.sleep", pauses.append)
+    session = visitor.client.session
+    session["delay"] = True
+    session.save()
+    before = [everything_of(unit) for unit in UNITS]
+    for path, body in (*OPERATIONS, ("demo/delay", {"on": True})):
+        status, refusal = visitor.post(f"/api/{path}", body)
+        assert (status, refusal["detail"][0]["msg"]) == (403, "staff only"), path
+    assert [everything_of(unit) for unit in UNITS] == before
+    assert pauses == []
 
 
 def test_bad_requests(browser: Browser) -> None:
-    assert browser.post("/api/rods/2", {"value": 101})[0] == 400
-    assert browser.post("/api/rods/9", {"value": 10})[0] == 400
-    assert browser.post("/api/rods/2", {"value": 10}, csrf=False)[0] == 403
-    assert Browser().post("/api/rods/2", {"value": 10})[0] == 401
+    assert browser.post("/api/units/1/rods/2", {"value": 101})[0] == 400
+    assert browser.post("/api/units/1/rods/9", {"value": 10})[0] == 400
+    assert browser.post("/api/units/3/rods/2", {"value": 10})[0] == 400
+    assert browser.post("/api/units/3/scram")[0] == 400
+    assert browser.post("/api/units/1/rods/2", {"value": 10}, csrf=False)[0] == 403
+    assert Browser().post("/api/units/1/rods/2", {"value": 10})[0] == 401
 
 
 def test_delay(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
     pauses: list[float] = []
     monkeypatch.setattr("plant.api.time.sleep", pauses.append)
-    browser.post("/api/pumps/1", {"on": False})
+    browser.post("/api/units/1/pumps/1", {"on": False})
     assert browser.post("/api/demo/delay", {"on": True}) == (200, {"on": True})
-    browser.post("/api/pumps/1", {"on": True})
-    assert pauses == [2]
+    assert pauses == []
+    for path, body in OPERATIONS:
+        browser.post(f"/api/{path}", body)
+    assert pauses == [2] * len(OPERATIONS)
     assert browser.post("/api/session")[1]["delay"] is True
 
 
-def test_a_change_in_the_admin_reaches_the_root(browser: Browser, root_guard) -> None:
-    pump = Control.objects.get(kind="pump", number=1)
+def test_a_change_in_the_admin_reaches_its_root(browser: Browser, root_guard: RootGuard) -> None:
+    pump = Control.objects.get(station=2, kind="pump", number=1)
     form = {
         "form-TOTAL_FORMS": 1, "form-INITIAL_FORMS": 1, "form-0-id": pump.pk, "form-0-value": 0, "_save": "Save",
         "csrfmiddlewaretoken": browser.client.cookies["csrftoken"].value,
     }
-    with root_guard():
+    with root_guard(2):
         response = browser.client.post(f"/admin/plant/control/?id={pump.pk}", form)
     assert response.status_code == 302, response.content[:2000]
     pump.refresh_from_db()
@@ -97,14 +190,32 @@ def test_a_change_in_the_admin_reaches_the_root(browser: Browser, root_guard) ->
 
 
 def test_the_admin_keeps_every_control_and_its_range(browser: Browser) -> None:
-    pump = Control.objects.get(kind="pump", number=1)
+    pump = Control.objects.get(station=1, kind="pump", number=1)
     token = {"csrfmiddlewaretoken": browser.client.cookies["csrftoken"].value}
     row = {"form-TOTAL_FORMS": 1, "form-INITIAL_FORMS": 1, "form-0-id": pump.pk, "form-0-value": 12, "_save": "Save"}
     response = browser.client.post(f"/admin/plant/control/?id={pump.pk}", row | token)
     assert response.status_code == 200
     assert b"A pump is 0 or 1" in response.content
+    assert b'<td class="field-station nowrap">Unit 1</td>' in response.content
     response = browser.client.post(f"/admin/plant/control/{pump.pk}/change/", {"value": 12} | token)
     assert b"A pump is 0 or 1" in response.content
     assert browser.client.post(f"/admin/plant/control/{pump.pk}/delete/", {"post": "yes"} | token).status_code == 403
     assert browser.client.get("/admin/plant/control/add/").status_code == 403
-    assert Control.objects.count() == 14
+    assert Control.objects.count() == 28
+
+
+def test_the_admin_shuts_the_visitor_out_and_lets_him_back(browser: Browser, visitor: Browser) -> None:
+    user = User.objects.get(username="visitor")
+    form = {
+        "username": "visitor", "date_joined_0": "2026-01-01", "date_joined_1": "00:00:00",
+        "csrfmiddlewaretoken": browser.client.cookies["csrftoken"].value,
+    }
+    for active, status in (({}, 401), ({"is_active": "on"}, 200)):
+        response = browser.client.post(f"/admin/auth/user/{user.pk}/change/", form | active)
+        assert response.status_code == 302, response.content[:2000]
+        assert visitor.ask("stations:1")[0] == status
+
+
+def test_a_visitor_has_no_admin_and_no_password(visitor: Browser) -> None:
+    assert visitor.client.get("/admin/plant/control/").status_code == 302
+    assert not User.objects.get(username="visitor").has_usable_password()

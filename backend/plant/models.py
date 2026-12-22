@@ -8,6 +8,7 @@ class Station(models.Model):
     tick = models.BigIntegerField(default=0)
     power = models.FloatField(default=1)  # 1 is nominal
     scram_until = models.DateTimeField(null=True, blank=True)
+    core_open = models.BooleanField(default=False)  # may visitors see the core
 
     class Meta:
         db_table = "stations"
@@ -24,7 +25,7 @@ class Child(models.Model):
 
 
 class Sensor(Child):
-    code = models.TextField(unique=True)
+    code = models.TextField()
     name = models.TextField()
     unit = models.TextField(blank=True)
     kind = models.TextField(choices=[("dial", "Dial"), ("edge", "Edge meter")])
@@ -34,6 +35,7 @@ class Sensor(Child):
 
     class Meta:
         db_table = "sensors"
+        constraints = [models.UniqueConstraint(fields=["station", "code"], name="one_sensor")]
 
 
 class Channel(Child):

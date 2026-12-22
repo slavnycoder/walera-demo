@@ -2,27 +2,36 @@
 
 import time
 from http import HTTPStatus
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Self
 
 import msgspec
 from django.contrib.auth import login
 from django.contrib.auth.models import User
+from django.http.request import split_domain_port
 from django.middleware.csrf import get_token
 from dmr import APIError, Body, Controller, Path, ResponseSpec, modify
+from dmr.endpoint import Endpoint
 from dmr.errors import ErrorType
 from dmr.plugins.msgspec import MsgspecSerializer
 from dmr.security import AuthenticatedHttpRequest
 from dmr.security.django_session import DjangoSessionSyncAuth
 
 from plant import operations
-from plant.snapshot import COLUMNS, take_snapshot
+from plant.physics import UNITS
+from plant.snapshot import Columns, Rows, open_screen
 
-CHANNEL = f"stations:{operations.STATION}"
+TTL_SECONDS = 4  # how soon an open stream learns that its rights have changed
 DELAY_SECONDS = 2
 
 
 def error(status: HTTPStatus) -> ResponseSpec:
     return ResponseSpec(Controller.error_model, status_code=status)
+
+
+def refusal(
+    controller: Controller[Any], text: str, status: HTTPStatus, kind: ErrorType = ErrorType.security,
+) -> APIError:
+    return APIError(controller.format_error(text, error_type=kind), status_code=status)
 
 
 # --- Walera ---
@@ -35,8 +44,9 @@ class WaleraRequest(msgspec.Struct):
 
 class WaleraGrant(msgspec.Struct, omit_defaults=True):
     user_id: str
-    tables: dict[str, list[str]]
-    initial_data: dict[str, list[dict[str, Any]]] | None = None
+    tables: Columns
+    ttl_seconds: int  # no default: it would be omitted
+    initial_data: Rows | None = None
 
 
 class WaleraController(Controller[MsgspecSerializer]):
@@ -52,18 +62,13 @@ class WaleraController(Controller[MsgspecSerializer]):
     )
     def post(self, parsed_body: Body[WaleraRequest]) -> WaleraGrant:
         user = self.request.user
-        if not user.is_authenticated:
-            raise self.refusal("no session", HTTPStatus.UNAUTHORIZED)
-        if parsed_body.channel != CHANNEL:
-            raise self.refusal("no such screen", HTTPStatus.FORBIDDEN)
-        return WaleraGrant(
-            user_id=str(user.pk),
-            tables=COLUMNS,
-            initial_data=take_snapshot() if parsed_body.snapshot else None,
-        )
-
-    def refusal(self, text: str, status: HTTPStatus) -> APIError:
-        return APIError(self.format_error(text, error_type=ErrorType.security), status_code=status)
+        if not user.is_authenticated:  # nor is a deactivated one
+            raise refusal(self, "no session", HTTPStatus.UNAUTHORIZED)
+        screen = open_screen(parsed_body.channel, user.is_staff, with_rows=parsed_body.snapshot)
+        if screen is None:
+            raise refusal(self, "no such screen", HTTPStatus.FORBIDDEN)
+        tables, rows = screen
+        return WaleraGrant(user_id=str(user.pk), tables=tables, ttl_seconds=TTL_SECONDS, initial_data=rows)
 
 
 # --- The browser ---
@@ -71,6 +76,7 @@ class WaleraController(Controller[MsgspecSerializer]):
 
 class Session(msgspec.Struct):
     user: str
+    role: Literal["operator", "visitor"]
     delay: bool
 
 
@@ -82,31 +88,60 @@ class RodsBody(msgspec.Struct):
     value: Annotated[int, msgspec.Meta(ge=0, le=100)]
 
 
-class RodsPath(msgspec.Struct):
-    number: Annotated[int, msgspec.Meta(ge=1, le=8)]
-
-
-class PumpPath(msgspec.Struct):
-    number: Annotated[int, msgspec.Meta(ge=1, le=6)]
+class CoreBody(msgspec.Struct):
+    open: bool
 
 
 class SwitchBody(msgspec.Struct):
     on: bool
 
 
+class UnitPath(msgspec.Struct):
+    unit: Annotated[int, msgspec.Meta(ge=UNITS[0], le=UNITS[-1])]
+
+
+class RodsPath(UnitPath):
+    number: Annotated[int, msgspec.Meta(ge=1, le=8)]
+
+
+class PumpPath(UnitPath):
+    number: Annotated[int, msgspec.Meta(ge=1, le=6)]
+
+
 class SessionController(Controller[MsgspecSerializer]):
-    @modify(status_code=HTTPStatus.OK)
+    @modify(status_code=HTTPStatus.OK, extra_responses=[error(HTTPStatus.FORBIDDEN)])
     def post(self) -> Session:
-        """Signs the visitor in as the operator: a demo asks for no password."""
+        """Signs a newcomer in by the address, without a password: this is a demo.
+
+        For a browser the two addresses are two sites with their own cookies, so
+        the operator and the visitor can be open side by side.
+        """
         if not self.request.user.is_authenticated:
-            login(self.request, User.objects.get(username="operator"))
+            host, _ = split_domain_port(self.request.get_host())
+            user = User.objects.get(username="visitor" if host == "127.0.0.1" else "operator")
+            if not user.is_active:
+                raise refusal(self, "this user is deactivated", HTTPStatus.FORBIDDEN)
+            login(self.request, user)
         get_token(self.request)  # sets the CSRF cookie
-        return Session(user="operator", delay=self.request.session.get("delay", False))
+        user = self.request.user
+        return Session(
+            user=user.username,
+            role="operator" if user.is_staff else "visitor",
+            delay=self.request.session.get("delay", False),
+        )
+
+
+class StaffAuth(DjangoSessionSyncAuth):
+    def authenticate(self, endpoint: Endpoint, controller: Controller[Any]) -> Self | None:
+        passed = super().authenticate(endpoint, controller)
+        if passed and not controller.request.user.is_staff:
+            raise refusal(controller, "staff only", HTTPStatus.FORBIDDEN)
+        return passed
 
 
 class OperatorController(Controller[MsgspecSerializer]):
     request: AuthenticatedHttpRequest[User]
-    auth = (DjangoSessionSyncAuth(),)
+    auth = (StaffAuth(),)
 
     def pause(self) -> None:
         """"API delay" of the desk. Before the transaction: inside, it would stop the station."""
@@ -119,32 +154,37 @@ class RodsController(OperatorController):
     def post(self, parsed_path: Path[RodsPath], parsed_body: Body[RodsBody]) -> Done:
         self.pause()
         try:
-            return Done(operations.set_rods(parsed_path.number, parsed_body.value))
-        except operations.Refused as refusal:
-            raise APIError(
-                self.format_error(str(refusal), error_type=ErrorType.user_msg),
-                status_code=HTTPStatus.CONFLICT,
-            ) from None
+            return Done(operations.set_rods(parsed_path.unit, parsed_path.number, parsed_body.value))
+        except operations.Refused as reason:
+            raise refusal(self, str(reason), HTTPStatus.CONFLICT, ErrorType.user_msg) from None
 
 
 class PumpController(OperatorController):
     @modify(status_code=HTTPStatus.OK)
     def post(self, parsed_path: Path[PumpPath], parsed_body: Body[SwitchBody]) -> Done:
         self.pause()
-        return Done(operations.set_pump(parsed_path.number, parsed_body.on))
+        return Done(operations.set_pump(parsed_path.unit, parsed_path.number, parsed_body.on))
 
 
 class ScramController(OperatorController):
     @modify(status_code=HTTPStatus.OK)
-    def post(self) -> Done:
+    def post(self, parsed_path: Path[UnitPath]) -> Done:
         self.pause()
-        return Done(operations.scram())
+        return Done(operations.scram(parsed_path.unit))
+
+
+class CoreController(OperatorController):
+    @modify(status_code=HTTPStatus.OK)
+    def post(self, parsed_path: Path[UnitPath], parsed_body: Body[CoreBody]) -> Done:
+        self.pause()
+        return Done(operations.set_core(parsed_path.unit, parsed_body.open))
 
 
 class CutLinkController(OperatorController):
     @modify(status_code=HTTPStatus.OK)
-    def post(self) -> Done:
-        return Done(operations.cut_link())
+    def post(self, parsed_path: Path[UnitPath]) -> Done:
+        self.pause()
+        return Done(operations.cut_link(parsed_path.unit))
 
 
 class DelayController(OperatorController):

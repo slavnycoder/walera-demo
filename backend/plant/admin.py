@@ -22,14 +22,14 @@ class ControlAdmin(admin.ModelAdmin):
     """A change here reaches the wall like any other: the trigger touches the root."""
 
     form = ControlForm
-    list_display = ("__str__", "kind", "value")
+    list_display = ("__str__", "station", "kind", "value")
     list_editable = ("value",)
-    ordering = ("kind", "number")
+    ordering = ("station", "kind", "number")
 
     def get_changelist_form(self, request, **kwargs):
         return ControlForm
 
-    # The desk has eight rod handles and six pumps; the station does not run without them.
+    # A desk has eight rod handles and six pumps; a station does not run without them.
     def has_add_permission(self, request) -> bool:
         return False
 

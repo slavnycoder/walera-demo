@@ -20,6 +20,7 @@ class Migration(migrations.Migration):
                 ('tick', models.BigIntegerField(default=0)),
                 ('power', models.FloatField(default=1)),
                 ('scram_until', models.DateTimeField(blank=True, null=True)),
+                ('core_open', models.BooleanField(default=False)),
             ],
             options={
                 'db_table': 'stations',
@@ -29,7 +30,7 @@ class Migration(migrations.Migration):
             name='Sensor',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('code', models.TextField(unique=True)),
+                ('code', models.TextField()),
                 ('name', models.TextField()),
                 ('unit', models.TextField(blank=True)),
                 ('kind', models.TextField(choices=[('dial', 'Dial'), ('edge', 'Edge meter')])),
@@ -40,6 +41,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'db_table': 'sensors',
+                'constraints': [models.UniqueConstraint(fields=('station', 'code'), name='one_sensor')],
             },
         ),
         migrations.CreateModel(

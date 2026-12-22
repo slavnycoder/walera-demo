@@ -5,6 +5,7 @@ import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+UNITS = (1, 2)
 NOMINAL_RODS = 50
 NOMINAL_PUMPS = (1, 1, 1, 1, 0, 1)  # pump 5 is the spare
 MIN_PUMPS = 3
@@ -73,11 +74,18 @@ def short(value: float) -> float:
     return float(f"{value:.3g}")
 
 
-def next_power(power: float, rods: Sequence[int], pumps: Sequence[int]) -> float:
+def unit_clock(timestamp: float, unit: int) -> float:
+    """The units live by one physics, but their waves are out of step."""
+    return timestamp % 100_000 + unit * 1000
+
+
+def next_power(power: float, rods: Sequence[int], pumps: Sequence[int], clock: float) -> float:
     lift = sum(rods) / len(rods) / NOMINAL_RODS
-    target = clamp(lift * (0.55 + 0.09 * sum(pumps)), 0.05, 1.3)
+    swell = 1 + 0.015 * math.sin(clock / 6)
+    target = clamp(lift * (0.55 + 0.09 * sum(pumps)) * swell, 0.05, 1.3)
     speed = 0.05 if target > power else 0.1  # it falls faster than it rises
-    return power + (target - power) * speed
+    # Finer than short(): the next step starts here, and with three digits small steps would be lost.
+    return round(power + (target - power) * speed, 4)
 
 
 def sensor_value(spec: SensorSpec, power: float, pumps: Sequence[int], clock: float, rng: random.Random) -> float:

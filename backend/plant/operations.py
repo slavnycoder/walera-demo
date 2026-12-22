@@ -1,15 +1,14 @@
-"""What the operator can do. Each operation is one transaction that touches the root."""
+"""What the operator can do. Each operation is one transaction in one unit and touches its root."""
 
 from datetime import datetime, timedelta
 
 from django.db import connection, transaction
-from django.db.models import F
+from django.db.models import F, Model
 from django.utils import timezone
 
 from plant.models import Alarm, Control, Event, Station
 from plant.physics import MIN_PUMPS
 
-STATION = 1
 SCRAM_TIME = timedelta(seconds=15)
 EVENTS_KEPT = 50
 
@@ -18,13 +17,13 @@ class Refused(Exception):
     """The protection system said no; the text is the reason."""
 
 
-def touch_station() -> Station:
+def touch_station(unit: int) -> Station:
     """First in every transaction: marks the root as changed and locks it.
 
     Walera sends a transaction to the screen only if it changes the root row.
     """
-    Station.objects.filter(pk=STATION).update(tick=F("tick") + 1)
-    return Station.objects.get(pk=STATION)
+    Station.objects.filter(pk=unit).update(tick=F("tick") + 1)
+    return Station.objects.get(pk=unit)
 
 
 def current_tx_id() -> str:
@@ -34,9 +33,15 @@ def current_tx_id() -> str:
         return cursor.fetchone()[0]
 
 
-def log(text: str, at: datetime | None = None) -> None:
-    event = Event.objects.create(station_id=STATION, at=at or timezone.now(), text=text)
-    Event.objects.filter(pk__lte=event.pk - EVENTS_KEPT).delete()
+def log(unit: int, text: str, at: datetime | None = None) -> None:
+    Event.objects.create(station_id=unit, at=at or timezone.now(), text=text)
+    prune(Event, unit, EVENTS_KEPT)
+
+
+def prune(model: type[Model], unit: int, kept: int) -> None:
+    """The units share the keys of a table, so it counts rows and not keys."""
+    old = model.objects.filter(station=unit).order_by("-pk")[kept:]
+    model.objects.filter(pk__in=old.values("pk")).delete()
 
 
 def drop_rods(station: Station, now: datetime) -> None:
@@ -45,22 +50,23 @@ def drop_rods(station: Station, now: datetime) -> None:
     station.save(update_fields=["scram_until"])
 
 
-def set_rods(number: int, value: int) -> str:
+def set_rods(unit: int, number: int, value: int) -> str:
     try:
         with transaction.atomic():
-            station = touch_station()
+            station = touch_station(unit)
             rods = Control.objects.get(station=station, kind="rods", number=number)
             if value > rods.value:
                 check_raise(station)
             rods.value = value
             rods.save(update_fields=["value"])
-            log(f"Rods {number} set to {value} %")
+            log(unit, f"Rods {number} set to {value} %")
             return current_tx_id()
     except Refused as refusal:
         with transaction.atomic():  # the first one was rolled back
-            touch_station()
-            Alarm.objects.filter(name="Rod blocked").update(is_on=True, until=timezone.now() + timedelta(seconds=3))
-            log(f"Rods {number} refused: {refusal}")
+            station = touch_station(unit)
+            lamp = Alarm.objects.filter(station=station, name="Rod blocked")
+            lamp.update(is_on=True, until=timezone.now() + timedelta(seconds=3))
+            log(unit, f"Rods {number} refused: {refusal}")
         raise
 
 
@@ -73,26 +79,37 @@ def check_raise(station: Station) -> None:
 
 
 @transaction.atomic
-def set_pump(number: int, on: bool) -> str:
-    station = touch_station()
+def set_pump(unit: int, number: int, on: bool) -> str:
+    station = touch_station(unit)
     pump = Control.objects.get(station=station, kind="pump", number=number)
     pump.value = int(on)
     pump.save(update_fields=["value"])
-    log(f"Pump {number} {'started' if on else 'stopped'}")
+    log(unit, f"Pump {number} {'started' if on else 'stopped'}")
     return current_tx_id()
 
 
 @transaction.atomic
-def scram() -> str:
-    drop_rods(touch_station(), timezone.now())
-    log("Scram by the operator")
+def scram(unit: int) -> str:
+    drop_rods(touch_station(unit), timezone.now())
+    log(unit, "Scram by the operator")
     return current_tx_id()
 
 
 @transaction.atomic
-def cut_link() -> str:
-    touch_station()
-    log("Link to the control room cut")
+def set_core(unit: int, is_open: bool) -> str:
+    """The key of the core: Walera asks for the visitors' columns again within a few seconds."""
+    station = touch_station(unit)
+    station.core_open = is_open
+    station.save(update_fields=["core_open"])
+    log(unit, f"Core {'opened' if is_open else 'closed'} to visitors")
+    return current_tx_id()
+
+
+@transaction.atomic
+def cut_link(unit: int) -> str:
+    """Walera has one connection, so both control rooms lose the link."""
+    touch_station(unit)
+    log(unit, "Link to the control room cut")
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots"
