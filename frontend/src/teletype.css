@@ -1,0 +1,37 @@
+/* Continuous paper in a steel frame. Colours and rem come from room.css. */
+.teletype {
+  --bar: #e2ead2;
+  display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 1rem 1.4rem 1.4rem;
+  background: #4a5553; border: 0.2rem solid; border-color: #6b7775 #22282a #22282a #6b7775; color: var(--paper);
+}
+.teletype header { display: flex; align-items: center; gap: 1.4rem; margin-bottom: 0.8rem; }
+.teletype h2 { flex: 1; font-size: 2.4rem; font-weight: 700; }
+.teletype .speed { min-width: 9.6rem; padding: 0.3rem 0.8rem; background: var(--dark); color: #ffb45a; text-align: right; font-variant-numeric: tabular-nums; }
+.teletype header button { width: 7rem; height: 3.2rem; border: 0.3rem solid var(--dark); background: var(--dead); color: var(--ink); }
+
+.tape {
+  position: relative; flex: 1; min-height: 0; overflow: hidden scroll; scrollbar-width: thin; scrollbar-color: #8d9488 transparent; list-style: none;
+  background: var(--paper); color: var(--ink); box-shadow: inset 0 1rem 1.2rem -0.8rem rgb(0 0 0 / 0.45);
+  font: 500 max(1.3rem, 10.5px) / 1.45 ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
+.tape li {
+  /* The holes the printer pulls the paper by. */
+  background: radial-gradient(circle, #59645f 0 0.35rem, transparent 0.4rem) 0 0 / 2rem 1.9rem repeat-y, var(--paper);
+  border-bottom: 0.1rem solid #d5d2bb; padding-left: 2rem;
+}
+.tape .striped { --stripe: var(--bar); }
+.tape button {
+  display: flex; flex-wrap: wrap; column-gap: 1.2rem; width: 100%; padding: 0.3rem 0.8rem; border: 0; text-align: left;
+  background: var(--stripe, transparent); font-variant-numeric: tabular-nums;
+}
+.tape button:hover, .tape button[aria-expanded="true"] { background: var(--lit); }
+.tape button:focus-visible { outline: 0.3rem solid var(--dark); outline-offset: -0.3rem; }
+.tape .size { margin-left: auto; }
+.tape .count { min-width: 8ch; text-align: right; }
+.tape .tables { order: 1; flex-basis: 100%; color: #56604f; }
+.tape .initial_data b { background: var(--ink); color: var(--paper); padding: 0 0.6rem; }
+.tape .error b, .tape .shutdown b { color: var(--red); }
+.tape pre {
+  max-height: 34rem; margin: 0; padding: 0.8rem; overflow: auto; background: #fffdf2; font: inherit;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}

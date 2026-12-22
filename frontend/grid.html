@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Grid, both units</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='8' fill='%23e5b93c'/><circle cx='8' cy='8' r='5' fill='%23c5301c'/></svg>" />
+  </head>
+  <body>
+    <main class="board">
+      <header class="panel title">
+        <h1>Grid dispatch</h1>
+        <p role="status"><span id="link">Connecting</span> <button id="reload" type="button" hidden>Reload</button></p>
+      </header>
+      <section class="panel output">
+        <svg viewBox="0 0 1160 90" aria-hidden="true"><path d="M288 0V44M872 0V44M100 44H1060M580 44V76" /></svg>
+        <h2>To the grid, both units</h2>
+        <output id="total" class="clock">0 MW</output>
+      </section>
+      <aside id="teletype"></aside>
+    </main>
+    <script type="module" src="/src/grid.ts"></script>
+  </body>
+</html>

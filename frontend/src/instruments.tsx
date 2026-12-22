@@ -1,29 +1,20 @@
 /** Instruments that only show. They redraw when their value changes. */
 import { memo, useEffect, useRef } from "react";
-import { heat, needleAngle, onDial, share } from "./geometry.ts";
+import { DANGER, MAJOR_TICKS, NEEDLE, scaleNumbers, TICKS } from "./dial.ts";
+import { heat, needleAngle, share } from "./geometry.ts";
 import type { Tables } from "./walera.ts";
 
 type Scale = Pick<Tables["sensors"], "name" | "unit" | "min" | "max">;
-
-const TICKS = Array.from({ length: 41 }, (_, i) => i);
-const lines = (ticks: number[], length: number) =>
-  ticks.map((i) => `M${onDial(i / 40, 51)}L${onDial(i / 40, 51 - length)}`).join("");
-const MINOR = lines(TICKS.filter((i) => i % 5), 5);
-const MIDDLE = lines(TICKS.filter((i) => i % 5 === 0 && i % 10), 9);
-const MAJOR = lines(TICKS.filter((i) => i % 10 === 0), 13);
 
 const Face = memo(function Face({ unit, min, max }: Omit<Scale, "name">) {
   return (
     <>
       <circle r="61" className="bezel" />
       <circle r="54" className="paper" />
-      <path className="danger" d={`M${onDial(0.9, 48)}A48 48 0 0 1 ${onDial(1, 48)}`} />
-      <path className="tick" d={MINOR + MIDDLE} />
-      <path className="tick major" d={MAJOR} />
-      {[0, 0.25, 0.5, 0.75, 1].map((at) => {
-        const [x, y] = onDial(at, 28);
-        return <text key={at} x={x} y={y + 4}>{+(min + (max - min) * at).toFixed(1)}</text>;
-      })}
+      <path className="danger" d={DANGER} />
+      <path className="tick" d={TICKS} />
+      <path className="tick major" d={MAJOR_TICKS} />
+      {scaleNumbers(min, max).map(({ x, y, text }) => <text key={x} x={x} y={y}>{text}</text>)}
       <text className="unit" y="41">{unit}</text>
     </>
   );
@@ -37,7 +28,7 @@ export const Dial = memo(function Dial({ name, unit, min, max, value }: Scale & 
       </svg>
       {/* Its own layer: the browser then turns it without repainting the face. */}
       <svg viewBox="-61 -61 122 122" className="needle" style={{ transform: `rotate(${needleAngle(value, min, max)}deg)` }}>
-        <path d="M-3 14L-.8-45H.8L3 14z" />
+        <path d={NEEDLE} />
         <circle r="6" />
       </svg>
       <figcaption>{name}</figcaption>

@@ -1,0 +1,38 @@
+/* The dispatcher's board: the steel, the dials and the rem of the hall, see room.css. */
+.board {
+  display: grid;
+  grid-template: 9.8rem 1fr 18rem / 1fr 1fr 58rem;
+  grid-template-areas: "title title tape" ". . tape" "output output tape";
+  gap: 0.8rem;
+  width: 180rem;
+  height: 101rem;
+  margin: 0 auto;
+  padding: 0.8rem;
+  background: #7f9a8b;
+}
+#teletype { grid-area: tape; min-height: 0; }
+#teletype .tables { order: 0; flex-basis: auto; } /* wide enough for one line */
+
+.title { grid-area: title; display: flex; align-items: center; justify-content: space-between; padding: 0 2.6rem; }
+.title h1 { font-size: 4.6rem; line-height: 1; font-weight: 700; }
+.title p { font-size: 2.4rem; }
+.title button { padding: 0.4rem 1.6rem; border: 0.3rem solid var(--dark); background: var(--lit); }
+
+.unit { display: grid; grid-template: auto 1fr auto auto / 1fr auto; align-items: center; gap: 1.4rem; padding: 2.2rem 2.6rem; }
+.unit h2 { font-size: 3.8rem; font-weight: 700; }
+.unit .window { width: 16rem; height: 5.2rem; font-size: 2.4rem; }
+.unit .dial { grid-column: 1 / -1; width: 47rem; justify-self: center; font-size: 2.2rem; }
+.unit .dial text { font-size: 8px; }
+.unit .tick { stroke-width: 0.6; }
+.unit .tick.major { stroke-width: 1.4; }
+.unit p:has(output) { display: flex; align-items: center; gap: 1.4rem; font-size: 2.2rem; }
+.unit .clock { min-width: 17rem; text-align: right; }
+.unit a { padding: 1rem 2rem; border: 0.3rem solid var(--dark); background: var(--dead); color: inherit; font-size: 2.2rem; text-align: center; text-decoration: none; }
+.unit a:hover { background: var(--lit); }
+
+/* The two feeders meet on one busbar. */
+.output { grid-area: output; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; align-content: end; gap: 3rem; padding-bottom: 1.6rem; }
+.output svg { position: absolute; top: -0.4rem; left: 0; width: 100%; }
+.output path { fill: none; stroke: var(--red); stroke-width: 9; }
+.output h2 { font-size: 3rem; text-align: right; }
+.output .clock { min-width: 26rem; font-size: 6.4rem; text-align: right; }

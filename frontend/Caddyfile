@@ -12,6 +12,8 @@
 	reverse_proxy /sse/* walera:8080 {
 		flush_interval -1
 	}
+	rewrite /2 /index.html
+	rewrite /grid /grid.html
 	root * /srv
 	file_server
 }
