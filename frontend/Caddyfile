@@ -12,6 +12,8 @@
 	reverse_proxy /sse/* walera:8080 {
 		flush_interval -1
 	}
+	@files expression {http.request.orig_uri.path}.endsWith(".html")
+	error @files 404 # the pages have no other names
 	rewrite /2 /index.html
 	rewrite /grid /grid.html
 	root * /srv

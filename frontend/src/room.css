@@ -52,6 +52,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .plate a { color: inherit; text-underline-offset: 0.3rem; }
 .plate button { border: 0.2rem solid var(--dark); background: var(--lit); }
 .clock { padding: 0.4rem 1.2rem; background: var(--dark); color: #ffb45a; font: 500 4.2rem/1.2 "Barlow Condensed"; font-variant-numeric: tabular-nums; }
+.plate .clock { flex: none; width: 15.8rem; } /* the font has no digits of one width; the plate must not jump */
 .clock.stale { color: #8a5a3a; }
 
 .core-panel { grid-area: core; padding: 1.1rem; }
@@ -159,6 +160,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .journal li { flex: none; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .switches { display: grid; grid-template-columns: 3fr 2fr; gap: 0.6rem; }
 .switches button { height: 3.1rem; padding: 0; border: 0.3rem solid var(--dark); background: var(--dead); }
+.switches button:only-child { grid-column: 1 / -1; } /* a visitor has one */
 .switches button.on, .switches button.pending { background: var(--lit); }
 .key i { display: inline-block; width: 2rem; height: 2rem; margin-right: 0.4rem; border-radius: 50%; vertical-align: -0.4rem; transition: transform 0.18s;
   background: linear-gradient(#7d8785 0 0) center / 0.4rem 1.2rem no-repeat, var(--dark); }
