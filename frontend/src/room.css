@@ -14,6 +14,7 @@ h1, h2, p, figure, ol { margin: 0; padding: 0; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 0.3rem solid #fff; outline-offset: 0.2rem; }
 .down { padding: 4rem; font-size: 24px; color: #fff; }
+.down button { margin-left: 1.6rem; color: var(--ink); }
 
 .room {
   display: grid;
@@ -46,16 +47,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .plate { grid-area: plate; display: flex; align-items: center; justify-content: space-between; padding: 0 2rem; }
 .plate h1 { font-size: 3.8rem; line-height: 1.1; font-weight: 700; }
+.plate small { margin-left: 1.2rem; padding: 0 0.9rem; background: #e5b93c; font-size: 2rem; vertical-align: 0.5rem; }
+.plate nav { display: flex; gap: 1.6rem; }
+.plate a { color: inherit; text-underline-offset: 0.3rem; }
 .plate button { border: 0.2rem solid var(--dark); background: var(--lit); }
 .clock { padding: 0.4rem 1.2rem; background: var(--dark); color: #ffb45a; font: 500 4.2rem/1.2 "Barlow Condensed"; font-variant-numeric: tabular-nums; }
 .clock.stale { color: #8a5a3a; }
 
 .core-panel { grid-area: core; padding: 1.1rem; }
 .core-panel h2 { margin-left: 1rem; font-size: 1.8rem; }
+.core-face { position: relative; }
 .core { display: block; width: 42.4rem; height: 42.4rem; margin-bottom: 1.2rem; }
-.rods { display: flex; justify-content: space-between; height: 12.2rem; margin: 0.8rem 1rem; }
+.rods { position: relative; display: flex; justify-content: space-between; height: 12.2rem; margin: 0.8rem 1rem; }
 .rods i { width: 1.2rem; padding: 0.2rem; background: var(--dark); }
 .rods b { display: block; height: 100%; background: var(--paper); transform-origin: top; transition: transform 0.6s; }
+
+/* Enamel, on whatever this person may not see. */
+.sign { position: absolute; top: 50%; left: 50%; translate: -50% -50%; padding: 0.4rem 1.6rem; border: 0.3rem solid var(--red); background: var(--paper); color: var(--red); font-size: 2.4rem; font-weight: 700; white-space: nowrap; box-shadow: 0 0.3rem 0.8rem rgb(0 0 0 / 0.4); }
 
 .dials { grid-area: dials; display: grid; grid-template-columns: repeat(6, 1fr); place-items: center; padding: 1rem 0.6rem 0.4rem; }
 .dial { position: relative; width: 12.2rem; text-align: center; }
@@ -90,6 +98,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .condenser { fill: #9dc0cc; }
 .pump { fill: #8d7f74; }
 .pump.on { fill: #dfeedd; }
+.pump.unknown { fill: #a9c2b2; }
 .rotor { fill: var(--dark); animation: turn 0.8s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .pipe path { fill: none; stroke-linejoin: round; }
@@ -138,13 +147,26 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .scram button { width: 13.2rem; height: 13.2rem; border: 1.1rem solid #e5b93c; border-radius: 50%; background: #c5301c; color: #fff; font-size: 2.5rem; font-weight: 700; box-shadow: inset 0 0 0 1rem var(--dark), 0 0.4rem 1rem rgb(0 0 0 / 0.4); }
 .scram button:active { background: #ff6a45; }
 
-.journal { display: flex; flex-direction: column; justify-content: space-between; padding: 1.4rem 1.8rem; }
-.journal ol { display: flex; flex-direction: column; justify-content: flex-end; list-style: none; height: 14.4rem; overflow: hidden; }
+/* Two halves of a steel lid over the levers, the knobs and the scram button. */
+.cover { grid-column: span 3; }
+.cover::before, .cover::after { content: ""; position: absolute; inset: 1.4rem 50% 1.4rem 1.6rem; background: #a3bbac; border: 0.2rem solid; border-color: #c9dbce #6f8b7b #6f8b7b #c9dbce; box-shadow: 0 0.3rem 0.8rem rgb(0 0 0 / 0.35); }
+.cover::after { inset: 1.4rem 1.6rem 1.4rem 50%; }
+.cover .sign { z-index: 1; padding: 1rem 3rem; font-size: 4.4rem; }
+
+.journal { display: flex; flex-direction: column; justify-content: space-between; padding: 1rem 1.8rem; }
+.journal ol { display: flex; flex-direction: column; justify-content: flex-end; list-style: none; height: 12.3rem; overflow: hidden; }
 .journal li:last-child { font-weight: 700; }
 .journal li { flex: none; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.switches { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-.switches button { height: 3.8rem; border: 0.3rem solid var(--dark); background: var(--dead); }
-.switches button.on { background: var(--lit); }
+.switches { display: grid; grid-template-columns: 3fr 2fr; gap: 0.6rem; }
+.switches button { height: 3.1rem; padding: 0; border: 0.3rem solid var(--dark); background: var(--dead); }
+.switches button.on, .switches button.pending { background: var(--lit); }
+.key i { display: inline-block; width: 2rem; height: 2rem; margin-right: 0.4rem; border-radius: 50%; vertical-align: -0.4rem; transition: transform 0.18s;
+  background: linear-gradient(#7d8785 0 0) center / 0.4rem 1.2rem no-repeat, var(--dark); }
+.key[aria-pressed="true"] i { transform: rotate(90deg); background: linear-gradient(#7be495 0 0) center / 0.4rem 1.2rem no-repeat, var(--dark); }
+
+.slot { grid-area: side; z-index: 1; overflow: hidden; }
+.slot div { height: 100%; animation: feed 0.35s ease-out; }
+@keyframes feed { from { transform: translateX(100%); } }
 
 button:disabled, input:disabled { cursor: default; filter: saturate(0.4); }
 @media (prefers-reduced-motion: reduce) {

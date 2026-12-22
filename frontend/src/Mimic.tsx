@@ -11,7 +11,12 @@ function Pipe({ d, kind }: { d: string; kind: "hot" | "steam" | "water" }) {
   );
 }
 
-/** The circuit: flow and pumps run as fast as the station does, and stand still without a link. */
+const PUMPS = 6;
+
+/**
+ * The circuit: flow and pumps run as fast as the station does, and stand still
+ * without a link. A pump we have no data about is only a circle.
+ */
 export function Mimic({ power, pumps, moving }: { power: number; pumps: readonly boolean[]; moving: boolean }) {
   const ref = useRef<SVGSVGElement>(null);
   const running = pumps.join();
@@ -42,10 +47,12 @@ export function Mimic({ power, pumps, moving }: { power: number; pumps: readonly
       <text x="491" y="218">Turbine 2</text>
       <rect x="620" y="154" width="156" height="88" className="box condenser" />
       <text x="698" y="204">Condenser</text>
-      {pumps.map((on, i) => (
+      {Array.from({ length: PUMPS }, (_, i) => (
         <g key={i} transform={`translate(${198 + i * 72} 274)`}>
-          <circle r="15" className={on ? "box pump on" : "box pump"} />
-          <path className="rotor" data-pump={i} d="M-2-11h4V0h-4zM0-2L9.5 4 8 7.500-2 2zM0 2L-9.500 7.500-11 4-1-2z" />
+          <circle r="15" className={`box pump ${pumps[i] === undefined ? "unknown" : pumps[i] ? "on" : ""}`} />
+          {pumps[i] !== undefined && (
+            <path className="rotor" data-pump={i} d="M-2-11h4V0h-4zM0-2L9.5 4 8 7.500-2 2zM0 2L-9.500 7.500-11 4-1-2z" />
+          )}
         </g>
       ))}
     </svg>

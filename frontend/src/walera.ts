@@ -1,14 +1,18 @@
 /** The screen's data: one Walera connection, one collection per table. */
 import { createCollection, useLiveQuery } from "@tanstack/react-db";
 import { createSource } from "@walera/tanstack-db";
+import { tappedFetch } from "./teletype.ts";
+
+export const unit = location.pathname === "/2" ? 2 : 1;
 
 export interface Tables {
-  stations: { id: number; name: string; tick: number; power: number; scram_until: Date | null };
+  stations: { id: number; name: string; tick: number; power: number; scram_until: Date | null; core_open: boolean };
   sensors: {
     id: number; station_id: number; code: string; name: string; unit: string; kind: "dial" | "edge";
     min: number; max: number; value: number;
   };
-  channels: { id: number; station_id: number; x: number; y: number; is_rod: boolean; value: number };
+  /** `value` does not come to a visitor while the core is closed. */
+  channels: { id: number; station_id: number; x: number; y: number; is_rod: boolean; value?: number };
   controls: { id: number; station_id: number; kind: "rods" | "pump"; number: number; value: number };
   alarms: { id: number; station_id: number; position: number; name: string; is_critical: boolean; is_on: boolean };
   events: { id: number; station_id: number; at: Date; text: string };
@@ -21,8 +25,9 @@ const date = (value: string) => new Date(value);
 
 export const source = createSource<Tables>({
   url: location.origin, // Caddy passes /sse on to Walera; the session cookie goes along
+  fetch: tappedFetch, // the teletype prints what passes
   table: "stations",
-  pk: 1,
+  pk: unit,
   tables: {
     stations: { parse: { id: Number, tick: Number, scram_until: date } },
     sensors: { parse: ids },
@@ -42,10 +47,16 @@ export const alarms = createCollection(source.options("alarms"));
 export const events = createCollection(source.options("events"));
 export const samples = createCollection(source.options("samples"));
 
-export type Link = "connecting" | "live" | "lost" | "refused";
+export type Link = "connecting" | "live" | "updating" | "lost" | "refused";
 
 export function useStation() {
   const { data, isLoading, isLoadingError, isSyncError, health } = useLiveQuery(stations);
-  const link: Link = isLoading ? "connecting" : isLoadingError || health?.error ? "refused" : isSyncError ? "lost" : "live";
+  // Walera ends the stream when the grant changes; the next one starts with a new snapshot.
+  const regranted = health?.failureReason?.message === "walera: grants_changed";
+  const link: Link = isLoading ? "connecting"
+    : isLoadingError || health?.error ? "refused"
+    : regranted ? "updating"
+    : isSyncError ? "lost"
+    : "live";
   return { link, station: data[0] };
 }

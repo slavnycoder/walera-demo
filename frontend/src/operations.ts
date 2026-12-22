@@ -1,8 +1,12 @@
 /** What the operator can do: the control moves at once, the server decides. */
 import { createOptimisticAction } from "@tanstack/react-db";
-import { controls, source } from "./walera.ts";
+import { controls, source, unit } from "./walera.ts";
 
+/** The protection system said no: it is in the journal, for everybody to see. */
 export class Refused extends Error {}
+
+/** Django does not let this user do it. */
+export class Forbidden extends Error {}
 
 export async function post<T>(path: string, body?: unknown): Promise<T> {
   const csrf = /(?:^|; )csrftoken=([^;]*)/.exec(document.cookie)?.[1] ?? "";
@@ -12,13 +16,14 @@ export async function post<T>(path: string, body?: unknown): Promise<T> {
     body: JSON.stringify(body ?? null),
   });
   if (response.status === 409) throw new Refused((await response.json()).detail[0].msg);
+  if (response.status === 403) throw new Forbidden(`${path}: HTTP 403`);
   if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
   return response.json();
 }
 
-/** Until this resolves, the control keeps the operator's value; if it throws, it goes back. */
+/** Resolves when the change is on the screen. An optimistic edit holds until then; if this throws, it goes back. */
 async function operate(path: string, body?: unknown): Promise<void> {
-  const { tx_id } = await post<{ tx_id: string }>(path, body);
+  const { tx_id } = await post<{ tx_id: string }>(`units/${unit}/${path}`, body);
   await source.synced(tx_id);
 }
 
@@ -46,3 +51,8 @@ export const scram = createOptimisticAction<void>({
   },
   mutationFn: () => operate("scram"),
 });
+
+/** Not optimistic: an edit of `stations` would hold back the instruments, which arrive with it. */
+export const openCore = (open: boolean) => operate("core", { open });
+
+export const cutLink = () => operate("cut-link");

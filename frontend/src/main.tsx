@@ -4,16 +4,24 @@ import "@fontsource/barlow-condensed/500.css";
 import "@fontsource/barlow-condensed/600.css";
 import "@fontsource/barlow-condensed/700.css";
 import "./room.css";
-import { post } from "./operations.ts";
-import { Room } from "./Room.tsx";
+import "./teletype.css";
+import { Forbidden, post } from "./operations.ts";
+import { Room, type Session } from "./Room.tsx";
+import { unit } from "./walera.ts";
 
+document.title = `Unit ${unit}, control room`;
 const root = createRoot(document.getElementById("root")!);
 
 // The session cookie first: Walera asks Django with it.
-post<{ delay: boolean }>("session").then(
-  ({ delay }) => root.render(<StrictMode><Room delayed={delay} /></StrictMode>),
+post<Session>("session").then(
+  (session) => root.render(<StrictMode><Room session={session} /></StrictMode>),
   (error: unknown) => {
     console.error(error);
-    root.render(<p className="down">The station does not answer. Reload the page in a moment.</p>);
+    root.render(
+      <p className="down">
+        {error instanceof Forbidden ? "Not available" : "The station does not answer"}
+        <button type="button" onClick={() => location.reload()}>Reload</button>
+      </p>,
+    );
   },
 );

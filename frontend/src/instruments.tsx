@@ -67,6 +67,7 @@ function useCanvas(width: number, height: number, draw: (context: CanvasRenderin
 }
 
 const CELL = 17.8;
+const NO_CLEARANCE = "#6f7674";
 
 export function Core({ channels }: { channels: readonly Tables["channels"][] }) {
   const ref = useCanvas(424, 424, (context) => {
@@ -75,7 +76,7 @@ export function Core({ channels }: { channels: readonly Tables["channels"][] }) 
     context.arc(212, 212, 212, 0, 2 * Math.PI);
     context.fill();
     for (const { x, y, is_rod, value } of channels) {
-      context.fillStyle = is_rod ? "#d9d3ba" : heat(value);
+      context.fillStyle = is_rod ? "#d9d3ba" : value === undefined ? NO_CLEARANCE : heat(value);
       context.fillRect(212 + (x - 11.5) * CELL + 1, 212 + (y - 11.5) * CELL + 1, CELL - 2, CELL - 2);
     }
   });
