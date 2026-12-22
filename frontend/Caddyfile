@@ -1,6 +1,11 @@
 {
 	admin off
 	auto_https off
+	log {
+		format filter {
+			request>headers delete # the CSRF token is among them
+		}
+	}
 }
 
 :8081 {
