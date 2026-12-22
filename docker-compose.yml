@@ -5,7 +5,12 @@ x-backend: &backend
   image: ${COMPOSE_PROJECT_NAME}-backend # one build for three services
   environment:
     DB_HOST: postgres
+  init: true # Python as the first process would ignore "stop"
   restart: unless-stopped
+
+x-health: &health
+  interval: 2s
+  start_period: 60s
 
 services:
   postgres:
@@ -18,9 +23,8 @@ services:
       - pgdata:/var/lib/postgresql
       - ./db/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
     healthcheck:
+      <<: *health
       test: pg_isready -h 127.0.0.1 -U postgres -d station  # over TCP: ready only after roles.sql
-      interval: 1s
-      retries: 60
 
   migrate:
     <<: *backend
@@ -31,6 +35,9 @@ services:
 
   backend:
     <<: *backend
+    healthcheck:
+      <<: *health
+      test: python -c "import urllib.request as web; web.urlopen('http://127.0.0.1:8000/admin/login/')"
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -49,6 +56,9 @@ services:
       WALERA_AUTH_URL: http://backend:8000
       WALERA_AUTH_ALLOW_PLAINTEXT: "1"          # inside the Docker network
       WALERA_AUTH_FORWARD_COOKIES: sessionid    # Django decides by its own session
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/cdc-sse", "--healthcheck"] # it streams from Postgres
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -57,7 +67,13 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PORT:-8081}:8081"
-    depends_on: [backend, walera, simulator]
+    healthcheck: # the page is worth nothing without the two behind it
+      <<: *health
+      test: wget -qO /dev/null http://127.0.0.1:8081/admin/login/ && wget -qO /dev/null http://walera:8080/healthz
+    depends_on:
+      backend: { condition: service_healthy }
+      walera: { condition: service_healthy }
+      simulator: { condition: service_started }
 
   backend-test:
     <<: *backend
