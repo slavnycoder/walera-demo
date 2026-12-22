@@ -1,28 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { toNominal } from "./station.js";
-
-const lever = (page, n) => page.getByRole("slider", { name: `Rods ${n}` });
-const knob = (page, n) => page.getByRole("switch", { name: `Pump ${n}` });
-const lamp = (page, name) => page.locator(".window", { hasText: name });
-const journal = (page) => page.getByRole("list", { name: "Journal" });
-const dial = (page, name) => page.getByRole("img", { name: new RegExp(`^${name}: `) });
-
-async function enter(page) {
-  await page.goto("/");
-  await expect(page.locator(".plate")).toContainText(/Live, [45] updates, \d{3} rows/, { timeout: 15_000 });
-}
-
-/** Takes the handle and pulls it, as a hand does. */
-async function pull(page, slider, to) {
-  const box = await slider.boundingBox();
-  const grip = box.height * 0.147; // the handle is 2.2 of 15 rem
-  const y = (value) => box.y + grip / 2 + (1 - value / 100) * (box.height - grip);
-  const x = box.x + box.width / 2;
-  await page.mouse.move(x, y(Number(await slider.inputValue())));
-  await page.mouse.down();
-  await page.mouse.move(x, y(to), { steps: 8 });
-  await page.mouse.up();
-}
+import { dial, drag, enter, journal, knob, lamp, lever, live, pull } from "./hall.js";
+import { compose, toNominal } from "./station.js";
 
 test.beforeEach(({ request }) => toNominal(request));
 
@@ -89,6 +67,27 @@ test("a lever held while the refusal comes goes back when let go", async ({ page
   await expect(lever(page, 2)).toHaveValue("50");
 });
 
+test("a lever held here obeys this hand, whatever the neighbour does", async ({ page, context }) => {
+  const other = await context.newPage();
+  await enter(other);
+  await enter(page);
+  await drag(page, lever(page, 2), 70);
+  const value = await lever(page, 2).inputValue();
+  await pull(other, lever(other, 2), 30);
+  await expect(journal(page)).toContainText(/Rods 2 set to [23]\d %/); // the news is here
+  await expect(lever(page, 2)).toHaveValue(value);
+  await page.mouse.up();
+  await expect(journal(other)).toContainText(`Rods 2 set to ${value} %`);
+  await expect(lever(other, 2)).toHaveValue(value);
+
+  await page.mouse.down(); // now only held, not moved
+  await pull(other, lever(other, 2), 30);
+  await expect(journal(page)).toContainText(new RegExp(`set to ${value} %.*Rods 2 set to [23]\\d %`, "s"));
+  await expect(lever(page, 2)).toHaveValue(value);
+  await page.mouse.up();
+  await expect(lever(page, 2)).toHaveValue(await lever(other, 2).inputValue());
+});
+
 test("a knob turns by dragging and by the keyboard", async ({ page }) => {
   await enter(page);
   const box = await knob(page, 5).boundingBox();
@@ -109,7 +108,7 @@ test("a change in the Django admin moves the wall", async ({ page, context }) =>
   await enter(page);
   const admin = await context.newPage();
   await admin.goto("/admin/plant/control/");
-  const row = admin.getByRole("row", { name: /pump 4/ });
+  const row = admin.getByRole("row", { name: /pump 4 Unit 1/ });
   await row.getByRole("spinbutton").fill("0");
   await admin.getByRole("button", { name: "Save" }).click();
   await expect(knob(page, 4)).toHaveAttribute("aria-checked", "false");
@@ -125,11 +124,58 @@ test("after a cut link the wall stands still and catches up", async ({ page }) =
   await expect(lamp(page, "Link lost")).not.toHaveClass(/ on/);
 });
 
+test("the teletype prints the frames and opens one", async ({ page }) => {
+  await enter(page);
+  await page.getByRole("button", { name: "Teletype" }).click();
+  const tape = page.getByRole("list", { name: "Frames, the newest last" });
+  const lines = tape.getByRole("listitem");
+  await expect(lines.last()).toContainText(/tx \d+.*rows.*stations/);
+  const count = await lines.count();
+  await expect.poll(() => lines.count()).toBeGreaterThan(count);
+
+  await lines.last().getByRole("button").click();
+  await expect(page.getByRole("button", { name: "Run" })).toBeVisible();
+  const json = tape.locator("pre");
+  await expect(json).toContainText(/"tx_id": \d+[^]*"changes": \[[^]*"table": "sensors"/);
+  const last = await lines.last().innerText();
+  await page.waitForTimeout(1000);
+  expect(await lines.last().innerText()).toBe(last); // it stands still
+
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(json).toHaveCount(0);
+  await expect.poll(() => lines.last().innerText()).not.toBe(last);
+});
+
+for (const service of ["walera", "backend", "postgres"]) {
+  test(`an open page survives a restart of ${service}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await enter(page);
+    await page.evaluate(() => (window.sameDocument = true));
+    compose("restart", service);
+    await expect(async () => {
+      await lever(page, 4).press("ArrowUp");
+      await expect(journal(page)).toContainText(/Rods 4 set to 5[1-9] %/, { timeout: 2_000 });
+    }).toPass({ timeout: 30_000 }); // until all of it is up again
+    await live(page);
+    expect(await page.evaluate(() => window.sameDocument)).toBe(true);
+  });
+}
+
 // Last: it holds the rods for 15 s.
-test("scram drops all rods", async ({ page }) => {
+test("scram drops all rods, of this unit only", async ({ page, context }) => {
+  const second = await context.newPage();
+  await enter(second, "/2");
+  const grid = await context.newPage();
+  await grid.goto("/grid");
   await enter(page);
   await page.getByRole("button", { name: "Scram" }).click();
   for (let n = 1; n <= 8; n++) await expect(lever(page, n)).toHaveValue("0");
   await expect(lamp(page, "Scram")).toHaveClass(/ on/);
   await expect(journal(page)).toContainText("Scram by the operator");
+
+  await expect(grid.locator(".unit", { hasText: "Unit 1" }).locator(".window")).toHaveText("Scram");
+  await expect(grid.locator(".unit", { hasText: "Unit 2" }).locator(".window")).toHaveText("Running");
+  for (let n = 1; n <= 8; n++) await expect(lever(second, n)).toHaveValue("50");
+  await expect(lamp(second, "Scram")).not.toHaveClass(/ on/);
+  await expect(journal(second)).not.toContainText("Scram by the operator");
 });
