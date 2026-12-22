@@ -8,7 +8,7 @@ is made up in the browser.
 ![The control room](docs/control-room.gif)
 
 ```bash
-make up    # needs Docker; then open http://localhost:8081
+docker compose up    # then open http://localhost:8081
 ```
 
 ## What to try
@@ -20,7 +20,7 @@ make up    # needs Docker; then open http://localhost:8081
 - **Open a second window.** Both show the same, refusals included. Stop at five:
   over HTTP/1.1 a browser opens six connections to a site, and each window keeps one.
 - **Change a pump in the [Django admin](http://localhost:8081/admin/plant/control/)**,
-  or in `make psql`: `UPDATE controls SET value = 0 WHERE kind = 'pump' AND number = 4;`.
+  or in `make psql`: `UPDATE controls SET value = 0 WHERE station_id = 1 AND kind = 'pump' AND number = 4;`.
   The wall follows whoever writes.
 - **Cut the link.** It ends Walera's connection to PostgreSQL for real. The
   needles stop, "Link lost" lights up, and a fresh snapshot sets everything right.
@@ -29,7 +29,7 @@ make up    # needs Docker; then open http://localhost:8081
 ## How it works
 
 ```
-browser ── POST /api/rods/3 ──► Django ── one transaction ──► PostgreSQL ◄── simulator, 5 times a second
+browser ── POST /api/units/1/rods/3 ──► Django ── one transaction ──► PostgreSQL ◄── simulator, 5 times a second
    ▲                              ▲                               │
    │                              └── POST /auth/sessions ──┐     │ WAL
    └────────────── SSE: snapshot, then transactions ───── Walera ◄┘
