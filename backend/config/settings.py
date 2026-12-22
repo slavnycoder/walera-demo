@@ -47,6 +47,7 @@ DATABASES = {
         "USER": "app",
         "PASSWORD": "app",
         "CONN_MAX_AGE": None,
+        "CONN_HEALTH_CHECKS": True,  # or every thread fails once after a restart of Postgres
     },
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
