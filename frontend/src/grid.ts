@@ -54,8 +54,9 @@ function mountUnit(id: number) {
     const power = station?.power ?? 0;
     const scram = station?.scram_until != null && station.scram_until.getTime() > Date.now();
     if (station) name.textContent = station.name;
-    state.textContent = station ? (scram ? "Scram" : "Running") : "No data";
-    state.classList.toggle("on", station !== undefined);
+    const running = power >= 0.1;
+    state.textContent = station ? (scram ? "Scram" : running ? "Running" : "Shut down") : "No data";
+    state.classList.toggle("on", scram || running);
     state.classList.toggle("critical", scram);
     face.ariaLabel = `${name.textContent}, thermal power: ${megawatts(THERMAL * power)}`;
     needle.style.transform = `rotate(${needleAngle(THERMAL * power, 0, THERMAL_MAX)}deg)`;

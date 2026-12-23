@@ -208,9 +208,12 @@ test("scram drops all rods, of this unit only", async ({ page, context }) => {
   await page.getByRole("button", { name: "Scram" }).click(); // moves nothing, but holds the rods longer
   await expect(journal(page).getByText("Scram by the operator")).toHaveCount(2);
 
-  await expect(grid.locator(".unit", { hasText: "Unit 1" }).locator(".window")).toHaveText("Scram");
+  const state = grid.locator(".unit", { hasText: "Unit 1" }).locator(".window");
+  await expect(state).toHaveText("Scram");
   await expect(grid.locator(".unit", { hasText: "Unit 2" }).locator(".window")).toHaveText("Running");
   for (let n = 1; n <= 8; n++) await expect(lever(second, n)).toHaveValue("50");
   await expect(lamp(second, "Scram")).not.toHaveClass(/ on/);
   await expect(journal(second)).not.toContainText("Scram by the operator");
+  await expect(state).toHaveText("Shut down", { timeout: 25_000 });
+  await expect(state).not.toHaveClass(/ on/);
 });
