@@ -59,6 +59,29 @@ test("the key opens and closes the core on an open page", async ({ page, context
   expect(await visitor.evaluate(() => window.sameDocument)).toBe(true);
 });
 
+test("each turn of the key arrives in time, however many there were", async ({ page, context }) => {
+  const visitor = await context.newPage();
+  await enter(visitor, visitorURL);
+  await enter(page);
+  for (const open of [true, false, true, false, true]) {
+    await key(page).click();
+    await expect(noClearance(visitor)).toBeVisible({ visible: !open, timeout: 9_000 }); // 6 s and a reserve
+  }
+  await visitor.route("**/sse/**", (route) => route.abort());
+  await key(page).click();
+  await expect(visitor.locator(".plate")).toContainText("Link lost", { timeout: 10_000 });
+});
+
+test("the plate of a visitor holds its text at any size of the window", async ({ page }) => {
+  await enter(page, visitorURL);
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    const [plate, nav, clock] = await Promise.all(["", " nav", " .clock"].map((part) => page.locator(`.plate${part}`).boundingBox()));
+    expect(nav.y + nav.height).toBeLessThan(plate.y + plate.height);
+    expect(nav.x + nav.width).toBeLessThan(clock.x);
+  }
+});
+
 test.describe("a deactivated visitor", () => {
   // Past the admin, so that it works whatever broke there.
   test.afterEach(() => compose(

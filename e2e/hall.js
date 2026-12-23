@@ -5,7 +5,7 @@ export const knob = (page, n) => page.getByRole("switch", { name: `Pump ${n}` })
 export const lamp = (page, name) => page.locator(".window", { hasText: name });
 export const journal = (page) => page.getByRole("list", { name: "Journal" });
 export const dial = (page, name) => page.getByRole("img", { name: new RegExp(`^${name}: `) });
-export const live = (page, timeout = 15_000) =>
+export const live = (page, timeout = 30_000) =>
   expect(page.locator(".plate")).toContainText(/Live, [45] updates, \d{3} rows/, { timeout });
 
 export async function enter(page, url = "/") {

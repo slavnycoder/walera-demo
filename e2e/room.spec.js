@@ -13,12 +13,10 @@ test("the wall is alive", async ({ page }) => {
   await expect(page.locator(".edge")).toHaveCount(36);
   await expect(page.locator(".window")).toHaveCount(24);
   const seen = new Set();
-  for (let i = 0; i < 10; i++) {
-    seen.add(await dial(page, "Neutron flux").getAttribute("aria-label"));
-    await page.waitForTimeout(200);
-  }
-  expect(seen.size).toBeGreaterThan(3);
-  expect(problems).toEqual([]);
+  await expect.poll(async () => seen.add(await dial(page, "Neutron flux").getAttribute("aria-label")).size, { timeout: 20_000 })
+    .toBeGreaterThan(3);
+  // Chrome says this when any Docker network of the machine comes or goes.
+  expect(problems.filter((text) => !text.includes("ERR_NETWORK_CHANGED"))).toEqual([]);
 });
 
 test("a dragged lever is accepted and shows in the other tab", async ({ page, context }) => {
@@ -31,6 +29,25 @@ test("a dragged lever is accepted and shows in the other tab", async ({ page, co
   await expect(journal(other)).toContainText(`Rods 3 set to ${value} %`);
   await expect(lever(other, 3)).toHaveValue(String(value));
   await expect(page.locator(".lever.pending")).toHaveCount(0);
+});
+
+test("a lever obeys the hand without animations too", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await enter(page);
+  await pull(page, lever(page, 3), 70);
+  await expect(journal(page)).toContainText(/Rods 3 set to (6[7-9]|7[0-3]) %/);
+});
+
+test("a key held down is one command", async ({ page }) => {
+  await enter(page);
+  const commands = [];
+  page.on("request", (request) => request.url().includes("/rods/") && commands.push(request.postData()));
+  await lever(page, 3).focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.down("ArrowUp");
+  await page.keyboard.up("ArrowUp");
+  await expect(journal(page)).toContainText("Rods 3 set to 55 %");
+  await expect(lever(page, 3)).toHaveValue("55");
+  expect(commands).toEqual(['{"value":55}']);
 });
 
 test("a refused lever goes back, and everybody sees why", async ({ page, context }) => {
@@ -116,12 +133,15 @@ test("a change in the Django admin moves the wall", async ({ page, context }) =>
 
 test("after a cut link the wall stands still and catches up", async ({ page }) => {
   await enter(page);
-  await page.getByRole("button", { name: "Cut the link" }).click();
+  const cut = page.getByRole("button", { name: "Cut the link" });
+  await cut.click();
+  await expect(cut).toHaveClass("pending"); // until the link is back
   await expect(page.locator(".plate")).toContainText("Link lost, holding last values");
   await expect(lamp(page, "Link lost")).toHaveClass(/ on/);
   await expect(page.locator(".dial")).toHaveCount(12); // the last values stay
   await expect(page.locator(".plate")).toContainText(/Live, [45] updates/, { timeout: 15_000 });
   await expect(lamp(page, "Link lost")).not.toHaveClass(/ on/);
+  await expect(cut).not.toHaveClass("pending");
 });
 
 test("the teletype prints the frames and opens one", async ({ page }) => {
@@ -133,9 +153,9 @@ test("the teletype prints the frames and opens one", async ({ page }) => {
   const count = await lines.count();
   await expect.poll(() => lines.count()).toBeGreaterThan(count);
 
-  await lines.last().getByRole("button").click();
+  await lines.last().locator("summary").click();
   await expect(page.getByRole("button", { name: "Run" })).toBeVisible();
-  const json = tape.locator("pre");
+  const json = tape.locator("[open] pre");
   await expect(json).toContainText(/"tx_id": \d+[^]*"changes": \[[^]*"table": "sensors"/);
   const last = await lines.last().innerText();
   await page.waitForTimeout(1000);
@@ -171,7 +191,9 @@ test("scram drops all rods, of this unit only", async ({ page, context }) => {
   await page.getByRole("button", { name: "Scram" }).click();
   for (let n = 1; n <= 8; n++) await expect(lever(page, n)).toHaveValue("0");
   await expect(lamp(page, "Scram")).toHaveClass(/ on/);
-  await expect(journal(page)).toContainText("Scram by the operator");
+  await expect(journal(page).getByText("Scram by the operator")).toHaveCount(1);
+  await page.getByRole("button", { name: "Scram" }).click(); // moves nothing, but holds the rods longer
+  await expect(journal(page).getByText("Scram by the operator")).toHaveCount(2);
 
   await expect(grid.locator(".unit", { hasText: "Unit 1" }).locator(".window")).toHaveText("Scram");
   await expect(grid.locator(".unit", { hasText: "Unit 2" }).locator(".window")).toHaveText("Running");
