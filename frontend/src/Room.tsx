@@ -23,7 +23,7 @@ const LINK_TEXT: Record<Exclude<Link, "live">, string> = {
 interface Changing {
   subscribeChanges(callback: (changes: readonly unknown[]) => void): { unsubscribe(): void };
 }
-const OTHERS: Changing[] = [sensors, channels, controls, alarms, events, samples];
+const COLLECTIONS: Changing[] = [stations, sensors, channels, controls, alarms, events, samples];
 
 /** What really arrives: transactions and rows in the last second. */
 function useRate() {
@@ -31,14 +31,12 @@ function useRate() {
   useEffect(() => {
     let updates = 0;
     let rows = 0;
-    const count = (changes: readonly unknown[]) => void (rows += changes.length);
-    const subscriptions = [
-      stations.subscribeChanges((changes) => {
-        updates++;
-        count(changes);
+    const subscriptions = COLLECTIONS.map((collection) =>
+      collection.subscribeChanges((changes) => {
+        rows += changes.length;
+        if (collection === stations) updates++; // every transaction has the root
       }),
-      ...OTHERS.map((collection) => collection.subscribeChanges(count)),
-    ];
+    );
     const timer = setInterval(() => {
       setRate({ updates, rows });
       updates = rows = 0;
@@ -76,7 +74,7 @@ function Plate({ link, name, visitor }: { link: Link; name: string; visitor: boo
           <a href={unit === 1 ? "/2" : "/"}>Unit {3 - unit}</a>
           <a href="/grid">Overview</a>
           {visitor ? (
-            <a href={pageAt("localhost")}>Back to the operator</a>
+            <a href={pageAt("localhost")}>As the operator</a>
           ) : (
             <a href={pageAt("127.0.0.1")} target="_blank" rel="noopener">Open as a visitor</a>
           )}
@@ -94,7 +92,14 @@ function Annunciator({ link }: { link: Link }) {
       {data.map(({ id, name, is_critical, is_on }) => {
         // The server cannot tell us that we do not hear it.
         const on = name === "Link lost" ? link === "lost" : is_on;
-        return <div key={id} className={`window${on ? " on" : ""}${is_critical ? " critical" : ""}`}>{name}</div>;
+        return (
+          <div
+            key={id} className={`window${on ? " on" : ""}${is_critical ? " critical" : ""}`}
+            role="img" aria-label={`${name}: ${on ? "on" : "off"}`}
+          >
+            {name}
+          </div>
+        );
       })}
     </section>
   );
@@ -168,6 +173,7 @@ function Desk({ link, power, coreOpen, visitor, delayed }: DeskProps) {
   const [problem, setProblem] = useState("");
   const [delay, setDelay] = useState(delayed);
   const [turning, setTurning] = useState(false);
+  const [cutting, setCutting] = useState(false);
   const [teletype, setTeletype] = useState(false);
   const disabled = link === "connecting" || link === "refused";
 
@@ -188,6 +194,11 @@ function Desk({ link, power, coreOpen, visitor, delayed }: DeskProps) {
     if (turning) return;
     setTurning(true);
     void run(openCore(!coreOpen)).then(() => setTurning(false));
+  }
+
+  function cut() {
+    setCutting(true);
+    void run(cutLink()).then(() => setCutting(false)); // the link is back
   }
 
   return (
@@ -217,7 +228,7 @@ function Desk({ link, power, coreOpen, visitor, delayed }: DeskProps) {
               ))}
             </section>
             <section className="panel scram">
-              <button type="button" disabled={disabled} onClick={() => run(scram().when("settled"))}>Scram</button>
+              <button type="button" disabled={disabled} onClick={() => run(scram())}>Scram</button>
               <span>Emergency shutdown</span>
             </section>
           </>
@@ -229,11 +240,11 @@ function Desk({ link, power, coreOpen, visitor, delayed }: DeskProps) {
               <>
                 <button
                   type="button" className={turning ? "key pending" : "key"} aria-pressed={coreOpen} aria-busy={turning}
-                  disabled={disabled} onClick={turnKey}
+                  disabled={disabled} onClick={turnKey} title="Reaches the visitors within 6 seconds"
                 >
                   <i /> Core open to visitors: {coreOpen ? "on" : "off"}
                 </button>
-                <button type="button" className={link === "lost" ? "on" : ""} disabled={disabled} onClick={() => run(cutLink())}>
+                <button type="button" className={cutting ? "pending" : ""} aria-busy={cutting} disabled={disabled} onClick={cut}>
                   Cut the link
                 </button>
                 <button
@@ -277,7 +288,7 @@ export function Room({ session }: { session: Session }) {
   const { link, station } = useStation();
   const visitor = session.role === "visitor";
   return (
-    <main className={`room ${link}`}>
+    <main className="room">
       <Annunciator link={link} />
       <Plate link={link} name={station?.name ?? `Unit ${unit}`} visitor={visitor} />
       <CorePanel visitor={visitor} />

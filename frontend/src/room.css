@@ -1,3 +1,7 @@
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+
 /* The room is drawn 1800 by 1010 units; 1rem is 10 of them, so it always fits the window. */
 :root {
   font-size: max(6.6px, min(100vw / 180, 100vh / 101));
@@ -49,7 +53,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .plate h1 { font-size: 3.8rem; line-height: 1.1; font-weight: 700; }
 .plate small { margin-left: 1.2rem; padding: 0 0.9rem; background: #e5b93c; font-size: 2rem; vertical-align: 0.5rem; }
 .plate nav { display: flex; gap: 1.6rem; }
-.plate a { color: inherit; text-underline-offset: 0.3rem; }
+.plate a { color: inherit; white-space: nowrap; text-underline-offset: 0.3rem; }
 .plate button { border: 0.2rem solid var(--dark); background: var(--lit); }
 .clock { padding: 0.4rem 1.2rem; background: var(--dark); color: #ffb45a; font: 500 4.2rem/1.2 "Barlow Condensed"; font-variant-numeric: tabular-nums; }
 .plate .clock { flex: none; width: 15.8rem; } /* the font has no digits of one width; the plate must not jump */
@@ -113,6 +117,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .desk { grid-area: desk; display: grid; grid-template-columns: 64rem 47rem 20.4rem 1fr; gap: 0.8rem; margin: 0 -0.8rem -0.8rem; padding: 0.8rem; background: #5f776a; border-top: 0.6rem solid #8fab9c; }
 .desk .panel { background-color: #93ad9f; }
+.levers, .knobs, .scram { user-select: none; } /* a drag that misses the handle */
 .levers, .knobs { display: flex; justify-content: space-around; padding: 1.4rem 1rem 0.6rem; }
 
 .lever { display: flex; flex-direction: column; align-items: center; width: 7.4rem; }

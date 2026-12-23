@@ -43,14 +43,16 @@ export const setPump = createOptimisticAction<Move>({
   mutationFn: ({ number, value }) => operate(`pumps/${number}`, { on: value === 1 }),
 });
 
-export const scram = createOptimisticAction<void>({
-  onMutate: () => {
-    for (const control of controls.toArray) {
-      if (control.kind === "rods" && control.value > 0) controls.update(control.id, (rods) => void (rods.value = 0));
-    }
-  },
+const dropRods = createOptimisticAction<number[]>({
+  onMutate: (raised) => void controls.update(raised, (all) => all.forEach((rods) => void (rods.value = 0))),
   mutationFn: () => operate("scram"),
 });
+
+export function scram(): Promise<unknown> {
+  const raised = controls.toArray.filter(({ kind, value }) => kind === "rods" && value > 0).map(({ id }) => id);
+  // An action that moves nothing sends nothing, but a second scram holds the rods for another 15 s.
+  return raised.length > 0 ? dropRods(raised).when("settled") : operate("scram");
+}
 
 /** Not optimistic: an edit of `stations` would hold back the instruments, which arrive with it. */
 export const openCore = (open: boolean) => operate("core", { open });

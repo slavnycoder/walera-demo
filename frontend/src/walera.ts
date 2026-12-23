@@ -1,5 +1,7 @@
 /** The screen's data: one Walera connection, one collection per table. */
+import { useSyncExternalStore } from "react";
 import { createCollection, useLiveQuery } from "@tanstack/react-db";
+import type { Status } from "@walera/client";
 import { createSource } from "@walera/tanstack-db";
 import { tappedFetch } from "./teletype.ts";
 
@@ -23,6 +25,9 @@ export interface Tables {
 const ids = { id: Number, station_id: Number };
 const date = (value: string) => new Date(value);
 
+let status: Status = { state: "connecting" };
+let announce = () => {};
+
 export const source = createSource<Tables>({
   url: location.origin, // Caddy passes /sse on to Walera; the session cookie goes along
   fetch: tappedFetch, // the teletype prints what passes
@@ -37,6 +42,14 @@ export const source = createSource<Tables>({
     events: { parse: { ...ids, at: date } },
     samples: { parse: { ...ids, at: date } },
   },
+  onStatus(next) {
+    if (next.reason === "refresh") return; // the client's own and at once, not an outage
+    status = next;
+    announce();
+    // Walera ends the stream when the grant changes. After a stream so short the client would
+    // wait longer each time; it is no failure, so ask for the new snapshot now.
+    if (next.reason === "grants_changed") void source.synced();
+  },
 });
 
 export const stations = createCollection(source.options("stations"));
@@ -49,14 +62,16 @@ export const samples = createCollection(source.options("samples"));
 
 export type Link = "connecting" | "live" | "updating" | "lost" | "refused";
 
+const LINK = { connecting: "connecting", live: "live", stale: "lost", stopped: "refused" } as const;
+
+function subscribe(listener: () => void) {
+  announce = listener;
+  return () => void (announce = () => {});
+}
+
 export function useStation() {
-  const { data, isLoading, isLoadingError, isSyncError, health } = useLiveQuery(stations);
-  // Walera ends the stream when the grant changes; the next one starts with a new snapshot.
-  const regranted = health?.failureReason?.message === "walera: grants_changed";
-  const link: Link = isLoading ? "connecting"
-    : isLoadingError || health?.error ? "refused"
-    : regranted ? "updating"
-    : isSyncError ? "lost"
-    : "live";
+  const { data } = useLiveQuery(stations);
+  const { state, reason } = useSyncExternalStore(subscribe, () => status);
+  const link: Link = reason === "grants_changed" ? "updating" : LINK[state];
   return { link, station: data[0] };
 }

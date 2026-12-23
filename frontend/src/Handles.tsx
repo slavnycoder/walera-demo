@@ -16,21 +16,29 @@ interface HandleProps {
 export function Lever({ label, value, pending, disabled, onMove }: HandleProps) {
   const ref = useRef<HTMLInputElement>(null);
   const held = useRef(false);
+  const keyDown = useRef(false);
   const [shown, setShown] = useState(value);
   const [released, setReleased] = useState(0);
 
   // The element's own `change` fires once, on release; React's onChange fires on every step.
   const move = useRef(onMove);
   move.current = onMove;
+  function letGo() {
+    if (!held.current || keyDown.current) return;
+    held.current = false;
+    move.current(ref.current!.valueAsNumber);
+  }
   useEffect(() => {
     const input = ref.current!;
-    const release = () => {
-      held.current = false;
-      move.current(input.valueAsNumber);
-    };
-    input.addEventListener("change", release);
-    return () => input.removeEventListener("change", release);
+    input.addEventListener("change", letGo);
+    return () => input.removeEventListener("change", letGo);
   }, []);
+  /** A key held down is one move too, though each of its steps is a `change`. */
+  function keyUp() {
+    if (!keyDown.current) return;
+    keyDown.current = false;
+    letGo();
+  }
 
   // Nobody holds it: slide to the real value. A refused lever goes back this way,
   // also when the answer came while it was held.
@@ -68,16 +76,21 @@ export function Lever({ label, value, pending, disabled, onMove }: HandleProps) 
           held.current = true;
           setShown(event.currentTarget.valueAsNumber);
         }}
+        onKeyDown={() => void (keyDown.current = true)}
+        onKeyUp={keyUp}
+        onBlur={keyUp}
         onPointerDown={() => {
           held.current = true;
-          const letGo = new AbortController();
+          const listening = new AbortController();
           const release = () => {
-            letGo.abort();
-            held.current = false;
-            setReleased((times) => times + 1); // without a move there is no `change`
+            listening.abort();
+            setTimeout(() => { // `change` comes later than this event and must find the hand's value
+              held.current = false;
+              setReleased((times) => times + 1); // without a move there is no `change`
+            });
           };
-          addEventListener("pointerup", release, letGo); // on the window: the hand may be anywhere
-          addEventListener("pointercancel", release, letGo);
+          addEventListener("pointerup", release, listening); // on the window: the hand may be anywhere
+          addEventListener("pointercancel", release, listening);
         }}
       />
       <b>{label}</b>

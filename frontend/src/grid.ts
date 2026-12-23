@@ -1,8 +1,5 @@
 /** Both units on one board, without a framework: one stream of a whole table. */
 import { createStore, type Status } from "@walera/client";
-import "@fontsource/barlow-condensed/500.css";
-import "@fontsource/barlow-condensed/600.css";
-import "@fontsource/barlow-condensed/700.css";
 import "./room.css";
 import "./teletype.css";
 import "./grid.css";
@@ -46,8 +43,8 @@ function mountUnit(id: number) {
       <svg viewBox="-61 -61 122 122" class="needle"><path d="${NEEDLE}" /><circle r="6" /></svg>
       <figcaption>Thermal power</figcaption>
     </figure>
-    <p>To the grid <output class="clock"></output></p>
-    <a href="${id === 1 ? "/" : `/${id}`}">Enter the hall</a>`;
+    <p>To the grid <span class="clock"></span></p>
+    <a href="${id === 1 ? "/" : `/${id}`}">Control room</a>`;
   document.querySelector(".output")!.before(panel);
   const find = <E extends Element>(selector: string) => panel.querySelector<E>(selector)!;
   const [name, state, face] = [find("h2"), find(".window"), find("svg")];

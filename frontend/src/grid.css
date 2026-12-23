@@ -1,4 +1,4 @@
-/* The dispatcher's board: the steel, the dials and the rem of the hall, see room.css. */
+/* The dispatcher's board: the steel, the dials and the rem of the control room, see room.css. */
 .board {
   display: grid;
   grid-template: 9.8rem 1fr 18rem / 1fr 1fr 58rem;
@@ -25,7 +25,7 @@
 .unit .dial text { font-size: 8px; }
 .unit .tick { stroke-width: 0.6; }
 .unit .tick.major { stroke-width: 1.4; }
-.unit p:has(output) { display: flex; align-items: center; gap: 1.4rem; font-size: 2.2rem; }
+.unit p:has(.clock) { display: flex; align-items: center; gap: 1.4rem; font-size: 2.2rem; }
 .unit .clock { min-width: 17rem; text-align: right; }
 .unit a { padding: 1rem 2rem; border: 0.3rem solid var(--dark); background: var(--dead); color: inherit; font-size: 2.2rem; text-align: center; text-decoration: none; }
 .unit a:hover { background: var(--lit); }
