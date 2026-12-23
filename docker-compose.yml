@@ -16,7 +16,6 @@ services:
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: station
-    command: postgres -c wal_level=logical
     volumes:
       - pgdata:/var/lib/postgresql
       - ./db/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
@@ -46,7 +45,7 @@ services:
       migrate: { condition: service_completed_successfully }
 
   walera:
-    image: ghcr.io/slavnycoder/walera:5.0.0
+    image: ghcr.io/slavnycoder/walera:5.1.0
     restart: unless-stopped
     environment:
       WALERA_DATABASE_URL: postgres://walera:walera@postgres:5432/station?sslmode=disable
