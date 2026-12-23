@@ -165,3 +165,7 @@ both units 25 % and 57 MB.
 | `make record` | make the pictures of this page again; needs `ffmpeg` |
 
 Node.js 22.6+ is needed only for the frontend and browser tests and for `make record`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
