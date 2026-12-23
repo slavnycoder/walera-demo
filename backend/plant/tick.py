@@ -4,11 +4,12 @@ import random
 from datetime import datetime, timedelta
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from plant import physics
 from plant.models import Alarm, Channel, Control, Sample, Sensor
-from plant.operations import drop_rods, log, prune, touch_station
+from plant.operations import drop_rods, lock_station, log, prune
 
 TICK_SECONDS = 0.2
 SECOND = 5  # ticks
@@ -37,15 +38,15 @@ class Simulator:
         now = now or timezone.now()
         clock = physics.unit_clock(now.timestamp(), self.unit)
         self.count += 1
-        station = touch_station(self.unit)
+        station = lock_station(self.unit)
         controls = self.read_controls()
         if controls != self.seen:  # somebody else changed them, wherever that was
             self.touched_at = now
             self.autopilot = False
-        if self.count % SECOND == 0 and now - self.touched_at > HANDS_OFF:
+        scram = station.scram_until is not None and station.scram_until > now
+        if self.count % SECOND == 0 and now - self.touched_at > HANDS_OFF and not scram:
             self.steer_to_normal(controls, now)
 
-        scram = station.scram_until is not None and station.scram_until > now
         station.power = physics.next_power(station.power, controls["rods"], controls["pump"], clock)
         if station.power <= physics.SCRAM_POWER:
             self.over_since = None
@@ -56,7 +57,8 @@ class Simulator:
             log(self.unit, "Automatic scram: power above 115 %", now)
             controls["rods"] = [0] * len(controls["rods"])
             scram, self.over_since = True, None
-        station.save(update_fields=["power"])
+        station.tick = F("tick") + 1  # the trigger may have raised it meanwhile
+        station.save(update_fields=["tick", "power", "scram_until"])  # once, or each frame has the row twice
 
         values = self.write_sensors(station.power, controls["pump"], clock)
         self.write_channels(station.power, clock)
@@ -76,8 +78,8 @@ class Simulator:
         """Nobody at the desk: one step a second back to normal, so the wall stays alive."""
         rods = [value + max(-5, min(5, physics.NOMINAL_RODS - value)) for value in controls["rods"]]
         pumps = list(controls["pump"])
-        for index, wanted in enumerate(physics.NOMINAL_PUMPS):
-            if pumps[index] != wanted:
+        for index, (value, wanted) in enumerate(zip(pumps, physics.NOMINAL_PUMPS)):  # psql may have deleted one
+            if value != wanted:
                 pumps[index] = wanted
                 break
         if (rods, pumps) == (controls["rods"], controls["pump"]):

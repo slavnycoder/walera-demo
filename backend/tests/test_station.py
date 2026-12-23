@@ -1,9 +1,12 @@
 import random
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
 from django.core.management import call_command
-from django.db import connection
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from plant import operations, physics
@@ -51,6 +54,13 @@ def test_a_tick_moves_the_instruments_with_the_root(simulator: Simulator, root_g
     assert sum(before[code] != after[code] for code in after) > 40
 
 
+def test_a_tick_writes_its_root_once(simulator: Simulator) -> None:
+    """Or every frame would carry it twice."""
+    with CaptureQueriesContext(connection) as queries:
+        simulator.tick()
+    assert sum(query["sql"].startswith('UPDATE "stations"') for query in queries) == 1
+
+
 def test_five_ticks_read_every_channel_and_write_one_sample(simulator: Simulator) -> None:
     Channel.objects.update(value=-1)
     last = Sample.objects.latest("pk").pk
@@ -94,6 +104,30 @@ def test_scram_drops_the_rods_and_holds_them(simulator: Simulator, root_guard: R
     operations.set_rods(1, 1, 10)
 
 
+def test_a_lever_waits_for_the_station_and_sees_its_scram(station: Station) -> None:
+    def raise_rods() -> None:
+        try:
+            operations.set_rods(1, 1, 60)
+        finally:
+            connection.close()  # it is this thread's own
+
+    with ThreadPoolExecutor() as desk:
+        with transaction.atomic(), connection.cursor() as cursor:
+            operations.touch_station(1)
+            lever = desk.submit(raise_rods)
+            waiting, deadline = 0, time.monotonic() + 10
+            while not waiting and time.monotonic() < deadline:
+                cursor.execute(
+                    "SELECT count(*) FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))",
+                )
+                waiting = cursor.fetchone()[0]
+            operations.scram(1)
+        with pytest.raises(operations.Refused, match="shutting down"):
+            lever.result(timeout=10)
+    assert waiting
+    assert rods() == [0] * 8
+
+
 def test_pump(station: Station, root_guard: RootGuard) -> None:
     with root_guard(1):
         operations.set_pump(1, 5, on=True)
@@ -118,6 +152,33 @@ def test_overpower_scrams_by_itself(simulator: Simulator, root_guard: RootGuard)
         simulator.tick(now + timedelta(seconds=6))
     assert rods() == [0] * 8
     assert Event.objects.filter(station=1, text__startswith="Automatic scram").exists()
+
+
+def test_overpower_has_to_last(simulator: Simulator) -> None:
+    now = timezone.now()
+    for second, power in ((0, 1.2), (3, 1.0), (4, 1.2), (7, 1.2)):
+        Station.objects.update(power=power)
+        simulator.tick(now + timedelta(seconds=second))
+    assert rods() == [50] * 8
+
+
+def test_the_autopilot_waits_for_the_end_of_a_scram(simulator: Simulator) -> None:
+    now = timezone.now()
+    Control.objects.filter(kind="rods").update(value=0)
+    simulator.tick(now)
+    later = now + HANDS_OFF + timedelta(seconds=1)
+    Station.objects.update(scram_until=later + timedelta(seconds=1))  # pressed again with the rods down
+    for _ in range(SECOND):
+        simulator.tick(later)
+    assert rods() == [0] * 8
+
+
+def test_a_lost_pump_does_not_stop_the_autopilot(simulator: Simulator) -> None:
+    Control.objects.filter(station=1, kind="pump", number=6).delete()
+    now = timezone.now()
+    for seconds in [0] + [HANDS_OFF.seconds + 1] * SECOND:
+        simulator.tick(now + timedelta(seconds=seconds))
+    assert pumps() == physics.NOMINAL_PUMPS[:5]
 
 
 def test_autopilot_returns_to_normal_when_nobody_is_there(simulator: Simulator) -> None:

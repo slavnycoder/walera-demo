@@ -2,9 +2,13 @@ from django import forms
 from django.contrib import admin
 
 from plant.models import Control
+from plant.operations import lock_station
 
 
 class ControlForm(forms.ModelForm):
+    # The page remembers what it showed: an old one must not put back what others have moved since.
+    value = forms.IntegerField(show_hidden_initial=True)
+
     class Meta:
         model = Control
         fields = ["value"]
@@ -28,6 +32,10 @@ class ControlAdmin(admin.ModelAdmin):
 
     def get_changelist_form(self, request, **kwargs):
         return ControlForm
+
+    def save_model(self, request, obj, form, change) -> None:
+        lock_station(obj.station_id)  # the trigger would do it only after the row
+        super().save_model(request, obj, form, change)
 
     # A desk has eight rod handles and six pumps; a station does not run without them.
     def has_add_permission(self, request) -> bool:

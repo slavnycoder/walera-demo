@@ -17,8 +17,13 @@ class Refused(Exception):
     """The protection system said no; the text is the reason."""
 
 
+def lock_station(unit: int) -> Station:
+    """First in every transaction, so that they queue here and never end in a deadlock."""
+    return Station.objects.select_for_update(no_key=True).get(pk=unit)
+
+
 def touch_station(unit: int) -> Station:
-    """First in every transaction: marks the root as changed and locks it.
+    """Marks the root as changed, which locks it too.
 
     Walera sends a transaction to the screen only if it changes the root row.
     """
@@ -46,8 +51,7 @@ def prune(model: type[Model], unit: int, kept: int) -> None:
 
 def drop_rods(station: Station, now: datetime) -> None:
     Control.objects.filter(station=station, kind="rods").update(value=0)
-    station.scram_until = now + SCRAM_TIME
-    station.save(update_fields=["scram_until"])
+    station.scram_until = now + SCRAM_TIME  # the caller saves it
 
 
 def set_rods(unit: int, number: int, value: int) -> str:
@@ -90,7 +94,9 @@ def set_pump(unit: int, number: int, on: bool) -> str:
 
 @transaction.atomic
 def scram(unit: int) -> str:
-    drop_rods(touch_station(unit), timezone.now())
+    station = touch_station(unit)
+    drop_rods(station, timezone.now())
+    station.save(update_fields=["scram_until"])
     log(unit, "Scram by the operator")
     return current_tx_id()
 

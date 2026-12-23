@@ -1,16 +1,17 @@
 import json
+import re
 from typing import Any
 
 import pytest
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
+from plant import operations, snapshot
 from plant.models import Control, Station
 from plant.physics import UNITS
 from tests.conftest import RootGuard, everything_of
-
-OPEN = {"channel": "stations:1", "snapshot": True}
 
 # Written out: this is what leaves the server.
 OPERATOR = {
@@ -67,15 +68,17 @@ def visitor(station: Station) -> Browser:
     return visitor
 
 
-def deactivate_visitor() -> None:
-    User.objects.filter(username="visitor").update(is_active=False)
-
-
 def test_the_address_decides_only_for_a_newcomer(browser: Browser, visitor: Browser) -> None:
     browser.client.defaults["HTTP_HOST"] = "127.0.0.1:8081"
     assert browser.post("/api/session")[1]["user"] == "operator"
     visitor.client.defaults["HTTP_HOST"] = "localhost:8081"
     assert visitor.post("/api/session")[1]["user"] == "visitor"
+
+
+def test_a_foreign_name_for_this_address_signs_nobody_in(station: Station) -> None:
+    client = Client(HTTP_HOST="evil.example:8081")
+    assert client.post("/api/session", "null", content_type="application/json").status_code == 400
+    assert not client.cookies
 
 
 @pytest.mark.parametrize("open_units", [(), (1,), (2,)])
@@ -101,6 +104,21 @@ def test_grant_and_snapshot(browser: Browser, visitor: Browser, open_units: tupl
         assert stations == {int(channel[-1])}
 
 
+def test_the_snapshot_is_of_one_moment(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    levels: list[str] = []
+
+    def spy(*args: Any) -> snapshot.Rows:
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW transaction_isolation")
+            levels.append(cursor.fetchone()[0])
+        return read_rows(*args)
+
+    read_rows = snapshot.read_rows
+    monkeypatch.setattr(snapshot, "read_rows", spy)
+    assert browser.ask("stations:1")[0] == 200
+    assert levels == ["repeatable read"]
+
+
 def test_a_refresh_brings_the_same_grant_and_no_snapshot(browser: Browser, visitor: Browser) -> None:
     for who in (browser, visitor):
         for channel in ("stations:1", "stations:2", "stations:all"):
@@ -110,14 +128,14 @@ def test_a_refresh_brings_the_same_grant_and_no_snapshot(browser: Browser, visit
 
 
 def test_walera_is_refused(browser: Browser, visitor: Browser) -> None:
-    assert Browser().post("/auth/sessions", OPEN)[0] == 401
+    assert Browser().ask("stations:1")[0] == 401
     for channel in ("sensors:all", "controls:1", "stations:3", "stations:01", "stations:", "stations", "all"):
         assert browser.ask(channel)[0] == 403, channel
         assert visitor.ask(channel)[0] == 403, channel
 
 
 def test_a_deactivated_user_is_out(browser: Browser, visitor: Browser) -> None:
-    deactivate_visitor()
+    User.objects.filter(username="visitor").update(is_active=False)
     assert visitor.ask("stations:1")[0] == 401
     assert visitor.ask("stations:all", snapshot=False)[0] == 401
     assert visitor.post("/api/session")[0] == 403
@@ -187,6 +205,31 @@ def test_a_change_in_the_admin_reaches_its_root(browser: Browser, root_guard: Ro
     assert response.status_code == 302, response.content[:2000]
     pump.refresh_from_db()
     assert pump.value == 0
+
+
+def test_an_old_page_of_the_admin_puts_nothing_back(browser: Browser, root_guard: RootGuard) -> None:
+    page = browser.client.get("/admin/plant/control/").content.decode()
+    form = dict(re.findall(r'name="((?:initial-)?form-[^"]+)" value="([^"]*)"', page))
+    pump = Control.objects.get(station=1, kind="pump", number=4)
+    field = next(name for name, value in form.items() if name.endswith("-id") and value == str(pump.pk))
+    operations.set_rods(2, 1, 20)  # meanwhile, at the desk
+    form |= {field.replace("-id", "-value"): 0, "_save": "Save"}
+    form["csrfmiddlewaretoken"] = browser.client.cookies["csrftoken"].value
+    with root_guard(1):
+        assert browser.client.post("/admin/plant/control/", form).status_code == 302
+    pump.refresh_from_db()
+    assert (pump.value, Control.objects.get(station=2, kind="rods", number=1).value) == (0, 20)
+
+
+def test_the_admin_locks_the_station_first(browser: Browser) -> None:
+    """Like the operations and the ticks do, or they end in a deadlock."""
+    lever = Control.objects.get(station=1, kind="rods", number=1)
+    token = browser.client.cookies["csrftoken"].value
+    with CaptureQueriesContext(connection) as queries:
+        url = f"/admin/plant/control/{lever.pk}/change/"
+        assert browser.client.post(url, {"value": 40, "csrfmiddlewaretoken": token}).status_code == 302
+    order = [q["sql"] for q in queries if re.search("FOR NO KEY UPDATE|^UPDATE", q["sql"])]
+    assert ['"stations"' in order[0], order[1].startswith('UPDATE "controls"')] == [True, True], order
 
 
 def test_the_admin_keeps_every_control_and_its_range(browser: Browser) -> None:
