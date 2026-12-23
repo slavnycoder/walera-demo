@@ -13,6 +13,11 @@ docker compose up    # then open http://localhost:8081
 
 ## What to try
 
+- **Open as a visitor.** The same unit at `127.0.0.1`: for the browser another site,
+  so another person, side by side with the operator at `localhost`. The levers and the
+  core's values are not hidden there, they are never sent. Turn the key "Core open to
+  visitors": it reaches the open page within 6 seconds. The journal is public, so a
+  visitor reads there what the operator does.
 - **Pull a lever.** It obeys at once, turns yellow until the change has come back
   from the database, and the power follows. Turn on "API delay" to see the wait.
 - **Get refused.** Stop pumps until fewer than three run, then raise a lever. The
@@ -60,6 +65,6 @@ one core and 15 MB of memory.
 ## Development
 
 `make test` runs everything; the frontend and browser tests need Node.js 22.6+.
-`make reset` starts over. Another port: `PORT=9000 make up`. The user of the
+`make reset` starts over. Another port: `PORT=9000 docker compose up`. The user of the
 admin is `operator`, password `operator`. This is a demo: its passwords are in the
 repository, so keep it on your machine.
