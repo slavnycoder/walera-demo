@@ -1,6 +1,7 @@
 """One step of a station: reads the controls, writes the instruments."""
 
 import random
+from collections.abc import Collection
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -95,7 +96,7 @@ class Simulator:
                     Control.objects.filter(station=self.unit, kind=kind, number=number).update(value=after)
             controls[kind] = new
 
-    def write_sensors(self, power: float, pumps: list[int], clock: float) -> dict[str, float]:
+    def write_sensors(self, power: float, pumps: Collection[int], clock: float) -> dict[str, float]:
         sensors = list(Sensor.objects.filter(station=self.unit))
         for sensor in sensors:
             sensor.value = physics.sensor_value(physics.SENSORS[sensor.code], power, pumps, clock, self.rng)
