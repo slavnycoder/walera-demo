@@ -1,7 +1,10 @@
-import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [react()],
-  build: { rolldownOptions: { input: ["index.html", "grid.html"] } },
+  build: {
+    rolldownOptions: {
+      input: ["index.html", "grid.html"],
+      checks: { moduleLevelDirective: false }, // the "use client" of TanStack DB means nothing here
+    },
+  },
 });
