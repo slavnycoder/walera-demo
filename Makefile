@@ -27,6 +27,5 @@ test-frontend:
 test-e2e: up   ## in a browser, against the running demo
 	cd e2e && npm ci && npx playwright install chromium && npm test
 
-record: up     ## docs/control-room.gif; needs ffmpeg
-	mkdir -p docs
+record: up     ## the pictures in docs/; needs ffmpeg
 	cd e2e && npm ci && npx playwright install chromium && node record.js
