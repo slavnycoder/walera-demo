@@ -97,7 +97,8 @@ fetch("/api/session", { method: "POST" }).then(
       table: "stations",
       pk: "all",
       fetch: tappedFetch,
-      tables: { stations: { parse: { id: Number, scram_until: (value) => new Date(value) } } },
+      tables: ["stations"],
+      parse: { stations: { id: Number, scram_until: (value) => new Date(value) } },
     });
     store.subscribe(() => {
       const { status, tables } = store.getSnapshot();

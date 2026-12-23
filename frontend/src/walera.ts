@@ -33,14 +33,15 @@ export const source = createSource<Tables>({
   fetch: tappedFetch, // the teletype prints what passes
   table: "stations",
   pk: unit,
-  tables: {
-    stations: { parse: { id: Number, tick: Number, scram_until: date } },
-    sensors: { parse: ids },
-    channels: { parse: ids },
-    controls: { parse: ids },
-    alarms: { parse: ids },
-    events: { parse: { ...ids, at: date } },
-    samples: { parse: { ...ids, at: date } },
+  tables: ["stations", "sensors", "channels", "controls", "alarms", "events", "samples"],
+  parse: {
+    stations: { id: Number, tick: Number, scram_until: date },
+    sensors: ids,
+    channels: ids,
+    controls: ids,
+    alarms: ids,
+    events: { ...ids, at: date },
+    samples: { ...ids, at: date },
   },
   onStatus(next) {
     if (next.reason === "refresh") return; // the client's own and at once, not an outage
