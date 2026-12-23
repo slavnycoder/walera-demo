@@ -1,9 +1,8 @@
-import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-SECRET_KEY = os.environ.get("SECRET_KEY", "demo-only")
-ALLOWED_HOSTS = ["*"]  # only Caddy and Walera reach this service
+SECRET_KEY = "demo-only"
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "backend"]  # the operator, the visitor, Walera
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -38,11 +37,10 @@ TEMPLATES = [
     },
 ]
 ROOT_URLCONF = "config.urls"
-WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "HOST": os.environ.get("DB_HOST", "localhost"),
+        "HOST": "postgres",
         "NAME": "station",
         "USER": "app",
         "PASSWORD": "app",
@@ -50,7 +48,5 @@ DATABASES = {
         "CONN_HEALTH_CHECKS": True,  # or every thread fails once after a restart of Postgres
     },
 }
-DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "static"
-USE_TZ = True

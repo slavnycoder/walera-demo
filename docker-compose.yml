@@ -3,8 +3,6 @@ name: walera-demo
 x-backend: &backend
   build: ./backend
   image: ${COMPOSE_PROJECT_NAME}-backend # one build for three services
-  environment:
-    DB_HOST: postgres
   init: true # Python as the first process would ignore "stop"
   restart: unless-stopped
 
@@ -81,7 +79,6 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-backend-test
     restart: "no"
     profiles: [test]
-    command: pytest
     depends_on:
       postgres: { condition: service_healthy }
 
