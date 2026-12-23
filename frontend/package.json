@@ -11,8 +11,8 @@
     "@fontsource/barlow-condensed": "5.3.1",
     "@tanstack/db": "1.0.0-rc.1.10",
     "@tanstack/react-db": "1.0.0-rc.1.10",
-    "@walera/client": "file:vendor/walera-client-0.1.0.tgz",
-    "@walera/tanstack-db": "file:vendor/walera-tanstack-db-0.1.0.tgz",
+    "@walera/client": "0.1.0",
+    "@walera/tanstack-db": "0.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

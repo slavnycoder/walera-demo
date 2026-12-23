@@ -114,9 +114,8 @@ whole table `stations`.
 
 The backend uses
 [django-modern-rest](https://github.com/wemake-services/django-modern-rest). The two
-JavaScript packages, [`@walera/client`](https://github.com/slavnycoder/walera/tree/master/clients/js/client)
-and [`@walera/tanstack-db`](https://github.com/slavnycoder/walera/tree/master/clients/js/tanstack-db),
-are not on npm yet, so they lie in `frontend/vendor`.
+JavaScript packages are [`@walera/client`](https://www.npmjs.com/package/@walera/client)
+and [`@walera/tanstack-db`](https://www.npmjs.com/package/@walera/tanstack-db).
 
 ## Traps
 
