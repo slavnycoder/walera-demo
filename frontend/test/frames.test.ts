@@ -8,6 +8,7 @@ const TX = {
   changes: [
     { op: "update", table: "stations", pk: "1", data: { id: "1", name: "Unit 1 °C ☢ 😀" } },
     { op: "update", table: "sensors", pk: "4", data: { id: "4", value: 284 } },
+    { op: "update", table: "sensors", pk: "4", data: { id: "4", value: 285 } },
     { op: "delete", table: "sensors", pk: "5" },
   ],
 };
@@ -58,12 +59,12 @@ test("the JSON has a line for each row", () => {
   assert.equal(
     readable('{"tx_id":7,"changes":[{"op":"delete","pk":"1"},{"op":"insert","data":{"id":2,"at":null}}],"none":[]}'),
     `{
-  "tx_id": 7,
-  "changes": [
-    {"op": "delete", "pk": "1"},
-    {"op": "insert", "data": {"id": 2, "at": null}}
-  ],
-  "none": []
+ "tx_id": 7,
+ "changes": [
+  { "op": "delete", "pk": "1" },
+  { "op": "insert", "data": { "id": 2, "at": null } }
+ ],
+ "none": []
 }`,
   );
 });
