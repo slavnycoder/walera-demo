@@ -48,6 +48,19 @@ test("a key held down is one command", async ({ page }) => {
   await expect(journal(page)).toContainText("Rods 3 set to 55 %");
   await expect(lever(page, 3)).toHaveValue("55");
   expect(commands).toEqual(['{"value":55}']);
+
+  // Shift comes while the hand holds the lever, then before the hand does.
+  for (const [to, first] of [[70, false], [30, true]]) {
+    if (first) await page.keyboard.down("Shift");
+    await drag(page, lever(page, 3), to);
+    await page.keyboard.down("Shift");
+    const value = await lever(page, 3).inputValue();
+    await page.mouse.up();
+    await expect(journal(page)).toContainText(`Rods 3 set to ${value} %`);
+    await page.keyboard.up("Shift");
+    expect(commands.splice(1)).toEqual([`{"value":${value}}`]);
+    await expect(page.locator(".lever.pending")).toHaveCount(0);
+  }
 });
 
 test("a refused lever goes back, and everybody sees why", async ({ page, context }) => {

@@ -76,11 +76,12 @@ export function Lever({ label, value, pending, disabled, onMove }: HandleProps) 
           held.current = true;
           setShown(event.currentTarget.valueAsNumber);
         }}
-        onKeyDown={() => void (keyDown.current = true)}
+        onKeyDown={() => void (keyDown.current ||= !held.current)} // Shift during a drag is not a move
         onKeyUp={keyUp}
         onBlur={keyUp}
         onPointerDown={() => {
           held.current = true;
+          keyDown.current = false;
           const listening = new AbortController();
           const release = () => {
             listening.abort();
