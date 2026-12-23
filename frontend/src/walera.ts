@@ -46,9 +46,6 @@ export const source = createSource<Tables>({
     if (next.reason === "refresh") return; // the client's own and at once, not an outage
     status = next;
     announce();
-    // Walera ends the stream when the grant changes. After a stream so short the client would
-    // wait longer each time; it is no failure, so ask for the new snapshot now.
-    if (next.reason === "grants_changed") void source.synced();
   },
 });
 
