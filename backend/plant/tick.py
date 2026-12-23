@@ -18,7 +18,7 @@ SAMPLES_KEPT = 300  # one per second
 HANDS_OFF = timedelta(seconds=60)
 OVERPOWER = timedelta(seconds=5)
 
-Controls = dict[str, list[int]]
+Controls = dict[str, dict[int, int]]  # {kind: {number: value}}
 
 
 class Simulator:
@@ -47,7 +47,8 @@ class Simulator:
         if self.count % SECOND == 0 and now - self.touched_at > HANDS_OFF and not scram:
             self.steer_to_normal(controls, now)
 
-        station.power = physics.next_power(station.power, controls["rods"], controls["pump"], clock)
+        rods, pumps = controls["rods"].values(), controls["pump"].values()
+        station.power = physics.next_power(station.power, rods, pumps, clock)
         if station.power <= physics.SCRAM_POWER:
             self.over_since = None
         elif self.over_since is None:
@@ -55,32 +56,32 @@ class Simulator:
         elif now - self.over_since > OVERPOWER:
             drop_rods(station, now)
             log(self.unit, "Automatic scram: power above 115 %", now)
-            controls["rods"] = [0] * len(controls["rods"])
+            controls["rods"] = dict.fromkeys(controls["rods"], 0)
             scram, self.over_since = True, None
         station.tick = F("tick") + 1  # the trigger may have raised it meanwhile
         station.save(update_fields=["tick", "power", "scram_until"])  # once, or each frame has the row twice
 
-        values = self.write_sensors(station.power, controls["pump"], clock)
+        values = self.write_sensors(station.power, pumps, clock)
         self.write_channels(station.power, clock)
-        self.write_alarms(physics.alarms_on(values, controls["pump"], scram), now)
+        self.write_alarms(physics.alarms_on(values, pumps, scram), now)
         if self.count % SECOND == 0:
             self.write_sample(values, now)
         self.seen = controls
 
     def read_controls(self) -> Controls:
-        controls: Controls = {"rods": [], "pump": []}
-        rows = Control.objects.filter(station=self.unit).order_by("kind", "number")
-        for kind, value in rows.values_list("kind", "value"):
-            controls[kind].append(value)
+        controls: Controls = {"rods": {}, "pump": {}}
+        rows = Control.objects.filter(station=self.unit)
+        for kind, number, value in rows.values_list("kind", "number", "value"):
+            controls[kind][number] = value
         return controls
 
     def steer_to_normal(self, controls: Controls, now: datetime) -> None:
         """Nobody at the desk: one step a second back to normal, so the wall stays alive."""
-        rods = [value + max(-5, min(5, physics.NOMINAL_RODS - value)) for value in controls["rods"]]
-        pumps = list(controls["pump"])
-        for index, (value, wanted) in enumerate(zip(pumps, physics.NOMINAL_PUMPS)):  # psql may have deleted one
-            if value != wanted:
-                pumps[index] = wanted
+        rods = {n: value + max(-5, min(5, physics.NOMINAL_RODS - value)) for n, value in controls["rods"].items()}
+        pumps = dict(controls["pump"])
+        for number, wanted in enumerate(physics.NOMINAL_PUMPS, start=1):
+            if pumps.get(number, wanted) != wanted:  # psql may have deleted one
+                pumps[number] = wanted
                 break
         if (rods, pumps) == (controls["rods"], controls["pump"]):
             self.autopilot = False
@@ -89,8 +90,8 @@ class Simulator:
             log(self.unit, "Nobody at the desk, autopilot returns to normal", now)
             self.autopilot = True
         for kind, old, new in (("rods", controls["rods"], rods), ("pump", controls["pump"], pumps)):
-            for number, (before, after) in enumerate(zip(old, new, strict=True), start=1):
-                if before != after:
+            for number, after in new.items():
+                if old[number] != after:
                     Control.objects.filter(station=self.unit, kind=kind, number=number).update(value=after)
             controls[kind] = new
 

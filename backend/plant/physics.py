@@ -2,7 +2,7 @@
 
 import math
 import random
-from collections.abc import Sequence
+from collections.abc import Collection
 from dataclasses import dataclass
 
 UNITS = (1, 2)
@@ -79,7 +79,7 @@ def unit_clock(timestamp: float, unit: int) -> float:
     return timestamp % 100_000 + unit * 1000
 
 
-def next_power(power: float, rods: Sequence[int], pumps: Sequence[int], clock: float) -> float:
+def next_power(power: float, rods: Collection[int], pumps: Collection[int], clock: float) -> float:
     lift = sum(rods) / len(rods) / NOMINAL_RODS
     swell = 1 + 0.015 * math.sin(clock / 6)
     target = clamp(lift * (0.55 + 0.09 * sum(pumps)) * swell, 0.05, 1.3)
@@ -88,7 +88,7 @@ def next_power(power: float, rods: Sequence[int], pumps: Sequence[int], clock: f
     return round(power + (target - power) * speed, 4)
 
 
-def sensor_value(spec: SensorSpec, power: float, pumps: Sequence[int], clock: float, rng: random.Random) -> float:
+def sensor_value(spec: SensorSpec, power: float, pumps: Collection[int], clock: float, rng: random.Random) -> float:
     level = {"power": power, "flow": sum(pumps) / sum(NOMINAL_PUMPS)}.get(spec.follows, 1.0)
     phase = sum(map(ord, spec.code))
     noise = 0.012 * math.sin(clock / (2 + phase % 5) + phase) + 0.006 * rng.uniform(-1, 1)
@@ -103,7 +103,7 @@ def channel_value(x: int, y: int, power: float, clock: float) -> float:
     return short(clamp(power * (0.92 - 0.55 * distance**2) + wave * power, 0, 1))
 
 
-def alarms_on(values: dict[str, float], pumps: Sequence[int], scram: bool) -> set[str]:
+def alarms_on(values: dict[str, float], pumps: Collection[int], scram: bool) -> set[str]:
     """The lamps that follow the state of the station."""
     conditions = {
         "Low flow": sum(pumps) < MIN_PUMPS,

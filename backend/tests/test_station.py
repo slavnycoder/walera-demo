@@ -173,12 +173,17 @@ def test_the_autopilot_waits_for_the_end_of_a_scram(simulator: Simulator) -> Non
     assert rods() == [0] * 8
 
 
-def test_a_lost_pump_does_not_stop_the_autopilot(simulator: Simulator) -> None:
-    Control.objects.filter(station=1, kind="pump", number=6).delete()
+def test_a_lost_pump_does_not_mislead_the_autopilot(simulator: Simulator) -> None:
+    pump = Control.objects.filter(station=1, kind="pump")
+    pump.filter(number=3).delete()
+    pump.filter(number=4).update(value=0)
     now = timezone.now()
-    for seconds in [0] + [HANDS_OFF.seconds + 1] * SECOND:
-        simulator.tick(now + timedelta(seconds=seconds))
-    assert pumps() == physics.NOMINAL_PUMPS[:5]
+    simulator.tick(now)
+    for minute in (1, 2):
+        for _ in range(SECOND):
+            simulator.tick(now + minute * (HANDS_OFF + timedelta(seconds=1)))
+    assert dict(pump.values_list("number", "value")) == {1: 1, 2: 1, 4: 1, 5: 0, 6: 1}
+    assert Event.objects.filter(station=1, text__startswith="Nobody at the desk").count() == 1
 
 
 def test_autopilot_returns_to_normal_when_nobody_is_there(simulator: Simulator) -> None:
