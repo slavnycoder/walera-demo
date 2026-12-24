@@ -5,10 +5,12 @@ from http import HTTPStatus
 from typing import Annotated, Any, Literal, Self
 
 import msgspec
+from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.models import User
 from django.http.request import split_domain_port
 from django.middleware.csrf import get_token
+from django.utils.crypto import constant_time_compare
 from dmr import APIError, Body, Controller, Path, ResponseSpec, modify
 from dmr.endpoint import Endpoint
 from dmr.errors import ErrorType
@@ -39,7 +41,7 @@ def refusal(
 
 class WaleraRequest(msgspec.Struct):
     channel: str
-    snapshot: bool
+    user_id: str | None = None  # set for a stream that is open already
 
 
 class WaleraGrant(msgspec.Struct, omit_defaults=True):
@@ -47,28 +49,43 @@ class WaleraGrant(msgspec.Struct, omit_defaults=True):
     tables: Columns
     ttl_seconds: int  # no default: it would be omitted
     initial_data: Rows | None = None
+    expires_at: int | None = None
 
 
 class WaleraController(Controller[MsgspecSerializer]):
     """Walera asks here who may open a stream, and for the state of the screen.
 
     No DjangoSessionSyncAuth: it demands a CSRF token, which Walera does not
-    have. Walera forwards the browser's session cookie.
+    have. Walera forwards the browser's session cookie when a stream opens, and
+    later names the user instead.
     """
 
     @modify(
         status_code=HTTPStatus.OK,  # a POST answers 201 by default, which Walera refuses
-        extra_responses=[error(HTTPStatus.UNAUTHORIZED), error(HTTPStatus.FORBIDDEN)],
+        extra_responses=[
+            error(HTTPStatus.UNAUTHORIZED), error(HTTPStatus.FORBIDDEN), error(HTTPStatus.SERVICE_UNAVAILABLE),
+        ],
     )
     def post(self, parsed_body: Body[WaleraRequest]) -> WaleraGrant:
-        user = self.request.user
-        if not user.is_authenticated:  # nor is a deactivated one
+        if not constant_time_compare(self.request.headers.get("X-Walera-Secret", ""), settings.WALERA_AUTH_SECRET):
+            raise refusal(self, "this is not Walera, or its secret is wrong", HTTPStatus.SERVICE_UNAVAILABLE)
+        opening = parsed_body.user_id is None
+        expires_at = None
+        if opening:
+            user = self.request.user
+            if user.is_authenticated:  # the stream ends with the session it was opened with
+                expires_at = int(self.request.session.get_expiry_date().timestamp())
+        else:
+            user = User.objects.filter(pk=parsed_body.user_id, is_active=True).first()
+        if user is None or not user.is_authenticated:  # nor is a deactivated one
             raise refusal(self, "no session", HTTPStatus.UNAUTHORIZED)
-        screen = open_screen(parsed_body.channel, user.is_staff, with_rows=parsed_body.snapshot)
+        screen = open_screen(parsed_body.channel, user.is_staff, with_rows=opening)
         if screen is None:
             raise refusal(self, "no such screen", HTTPStatus.FORBIDDEN)
         tables, rows = screen
-        return WaleraGrant(user_id=str(user.pk), tables=tables, ttl_seconds=TTL_SECONDS, initial_data=rows)
+        return WaleraGrant(
+            user_id=str(user.pk), tables=tables, ttl_seconds=TTL_SECONDS, initial_data=rows, expires_at=expires_at,
+        )
 
 
 # --- The browser ---

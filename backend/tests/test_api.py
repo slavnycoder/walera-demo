@@ -1,8 +1,10 @@
 import json
 import re
+import time
 from typing import Any
 
 import pytest
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import Client
@@ -43,15 +45,21 @@ class Browser:
     def __init__(self, host: str = "localhost:8081") -> None:
         self.client = Client(enforce_csrf_checks=True, HTTP_HOST=host)
 
-    def post(self, url: str, body: Any = None, csrf: bool = True) -> tuple[int, Any]:
+    def post(self, url: str, body: Any = None, csrf: bool = True, **more: str) -> tuple[int, Any]:
         token = self.client.cookies.get("csrftoken")
         headers = {"X-CSRFToken": token.value} if csrf and token else {}
-        response = self.client.post(url, json.dumps(body), content_type="application/json", headers=headers)
+        response = self.client.post(url, json.dumps(body), content_type="application/json", headers=headers | more)
         return response.status_code, json.loads(response.content)
 
-    def ask(self, channel: str, snapshot: bool = True) -> tuple[int, Any]:
-        """What Walera asks for this browser."""
-        return self.post("/auth/sessions", {"channel": channel, "snapshot": snapshot}, csrf=False)
+    def ask(self, channel: str, secret: str = settings.WALERA_AUTH_SECRET) -> tuple[int, Any]:
+        """What Walera asks when this browser opens a stream."""
+        return self.post("/auth/permissions", {"channel": channel}, csrf=False, **{"X-Walera-Secret": secret})
+
+
+def ask_again(username: str, channel: str, secret: str = settings.WALERA_AUTH_SECRET) -> tuple[int, Any]:
+    """What Walera asks while the stream is open: it has no cookie any more."""
+    body = {"channel": channel, "user_id": str(User.objects.get(username=username).pk)}
+    return Browser("backend:8000").post("/auth/permissions", body, csrf=False, **{"X-Walera-Secret": secret})
 
 
 @pytest.fixture
@@ -92,6 +100,7 @@ def test_grant_and_snapshot(browser: Browser, visitor: Browser, open_units: tupl
         status, answer = who.ask(channel)
         snapshot = answer.pop("initial_data")
         assert (status, answer.pop("user_id").isdigit()) == (200, True)
+        assert answer.pop("expires_at") == pytest.approx(time.time() + settings.SESSION_COOKIE_AGE, abs=60)
         assert answer == {"tables": tables, "ttl_seconds": 4}, channel
         assert set(snapshot) == set(tables)
         for table, rows in snapshot.items():
@@ -120,11 +129,18 @@ def test_the_snapshot_is_of_one_moment(browser: Browser, monkeypatch: pytest.Mon
 
 
 def test_a_refresh_brings_the_same_grant_and_no_snapshot(browser: Browser, visitor: Browser) -> None:
-    for who in (browser, visitor):
+    for username, who in (("operator", browser), ("visitor", visitor)):
         for channel in ("stations:1", "stations:2", "stations:all"):
-            opened, refreshed = who.ask(channel)[1], who.ask(channel, snapshot=False)[1]
-            del opened["initial_data"]
+            opened, refreshed = who.ask(channel)[1], ask_again(username, channel)[1]
+            del opened["initial_data"], opened["expires_at"]
             assert refreshed == opened
+
+
+@pytest.mark.parametrize("secret", ["", "x", "demo"])
+def test_only_walera_gets_an_answer(browser: Browser, secret: str) -> None:
+    for status, answer in (browser.ask("stations:1", secret), ask_again("operator", "stations:1", secret)):
+        assert status == 503
+        assert "tables" not in answer
 
 
 def test_walera_is_refused(browser: Browser, visitor: Browser) -> None:
@@ -137,7 +153,7 @@ def test_walera_is_refused(browser: Browser, visitor: Browser) -> None:
 def test_a_deactivated_user_is_out(browser: Browser, visitor: Browser) -> None:
     User.objects.filter(username="visitor").update(is_active=False)
     assert visitor.ask("stations:1")[0] == 401
-    assert visitor.ask("stations:all", snapshot=False)[0] == 401
+    assert ask_again("visitor", "stations:all")[0] == 401
     assert visitor.post("/api/session")[0] == 403
     assert visitor.post("/api/units/1/scram")[0] == 401
     newcomer = Browser("127.0.0.1:8081")

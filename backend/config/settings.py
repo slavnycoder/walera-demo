@@ -1,7 +1,9 @@
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = "demo-only"
+WALERA_AUTH_SECRET = os.environ["WALERA_AUTH_SECRET"]
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "backend"]  # the operator, the visitor, Walera
 
 INSTALLED_APPS = [

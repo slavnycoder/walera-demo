@@ -1,8 +1,12 @@
 name: walera-demo
 
+x-secret: &secret
+  WALERA_AUTH_SECRET: demo-only-anyone-can-read-it-here # Walera proves with it that it is asking
+
 x-backend: &backend
   build: ./backend
   image: ${COMPOSE_PROJECT_NAME}-backend # one build for three services
+  environment: *secret
   init: true # Python as the first process would ignore "stop"
   restart: unless-stopped
 
@@ -45,9 +49,10 @@ services:
       migrate: { condition: service_completed_successfully }
 
   walera:
-    image: ghcr.io/slavnycoder/walera:5.2.0
+    image: ghcr.io/slavnycoder/walera:0.2.0
     restart: unless-stopped
     environment:
+      <<: *secret
       WALERA_DATABASE_URL: postgres://walera:walera@postgres:5432/station?sslmode=disable
       WALERA_PUBLICATION: wall
       WALERA_AUTH_URL: http://backend:8000

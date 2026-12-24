@@ -11,6 +11,6 @@ urlpatterns = [
     path("api/units/<int:unit>/core", api.CoreController.as_view()),
     path("api/units/<int:unit>/cut-link", api.CutLinkController.as_view()),
     path("api/demo/delay", api.DelayController.as_view()),
-    path("auth/sessions", api.WaleraController.as_view()),  # for Walera; Caddy does not expose it
+    path("auth/permissions", api.WaleraController.as_view()),  # for Walera; Caddy does not expose it
     path("admin/", admin.site.urls),
 ]

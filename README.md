@@ -88,14 +88,16 @@ positions of the levers included.
 ```
 browser ─── POST /api/… ───► Django ─── one transaction ───► PostgreSQL ◄─── simulator
    ▲                           ▲                                 │
-   │                           │ POST /auth/sessions             │ WAL
+   │                           │ POST /auth/permissions          │ WAL
    │                           │                                 │
    └─────────── SSE ───────── Walera ◄───────────────────────────┘
 ```
 
 You read through Walera and write through your own API. Caddy stands in front: it serves
 the pages, passes `/api` and `/admin` to Django and `/sse` to Walera. One address means
-no CORS, and Walera gets Django's session cookie and forwards it.
+no CORS, and Walera gets Django's session cookie and forwards it when a stream opens.
+Later it asks Django by the ID of the user. A secret that both know tells Django that it is
+Walera who asks.
 
 A hall subscribes to one row of `stations`, its unit, and receives every transaction that
 changes this row, with the rows of the other tables in it. The overview subscribes to the
@@ -122,9 +124,9 @@ and [`@walera/tanstack-db`](https://www.npmjs.com/package/@walera/tanstack-db).
 This demo met them, and you may too.
 
 - **A `POST` in django-modern-rest answers `201` by default.** Walera accepts only `200`
-  from `/auth/sessions`, so the status is set explicitly.
+  from `/auth/permissions`, so the status is set explicitly.
 - **Its session authentication demands a CSRF token.** Walera has none, so the
-  `/auth/sessions` handler checks the session itself. It changes nothing, and Caddy does
+  `/auth/permissions` handler checks the session itself. It changes nothing, and Caddy does
   not expose it.
 - **Deletes need a trigger as well.** Without one, a control deleted in SQL would stay on
   the page: Walera sends a change of a child row only with a change of its root row.

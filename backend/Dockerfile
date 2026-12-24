@@ -4,7 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-RUN python manage.py collectstatic --noinput
+RUN WALERA_AUTH_SECRET=not-needed-here python manage.py collectstatic --noinput
 
 FROM base AS test
 RUN pip install --no-cache-dir -r requirements-dev.txt
