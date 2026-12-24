@@ -49,7 +49,7 @@ services:
       migrate: { condition: service_completed_successfully }
 
   walera:
-    image: ghcr.io/slavnycoder/walera:0.2.0
+    image: ghcr.io/slavnycoder/walera:0.2.1
     restart: unless-stopped
     environment:
       <<: *secret
